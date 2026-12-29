@@ -141,8 +141,8 @@ export default function DashboardView({
 
   return (
     <div className="space-y-5">
-      {/* Header Strip with Process Type Filter & Human-Language Summary */}
-      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
+      {/* Header Strip with Process Type Filter */}
+      <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
@@ -167,46 +167,6 @@ export default function DashboardView({
               <option value="Harian">Harian</option>
             </select>
           </div>
-        </div>
-
-        {/* Plain Language Owner Summary (Anti-Gaptek) */}
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4 text-xs sm:text-sm text-slate-700 leading-relaxed">
-          <strong className="text-slate-900">Bahasa Sederhana Hari Ini: </strong>
-          {isVendor ? (
-            <>
-              Anda memiliki <strong>{scopedParticipants.length} peserta SIM</strong> dengan total biaya{' '}
-              <strong className="tabular-nums">{formatRupiah(totalOmset)}</strong>. Uang yang sudah disetor{' '}
-              <strong className="text-emerald-700 tabular-nums">{formatRupiah(kasFisik)}</strong>.{' '}
-              {totalPiutang > 0 ? (
-                <>
-                  Sisa kurang bayar Anda <strong className="text-red-600 tabular-nums">{formatRupiah(totalPiutang)}</strong>.
-                </>
-              ) : totalTitipan > 0 ? (
-                <>
-                  Anda memiliki saldo titipan / lebih bayar{' '}
-                  <strong className="text-sky-700 tabular-nums">{formatRupiah(totalTitipan)}</strong>.
-                </>
-              ) : (
-                <strong className="text-emerald-700">Semua tagihan sudah lunas.</strong>
-              )}
-            </>
-          ) : (
-            <>
-              Uang setoran vendor yang sudah masuk ke kas adalah{' '}
-              <strong className="text-emerald-700 tabular-nums">{formatRupiah(kasFisik)}</strong>. Setelah dikurangi
-              biaya proses SIM (<strong className="tabular-nums">{formatRupiah(totalBiayaProses)}</strong>) dan biaya
-              operasional (<strong className="text-red-600 tabular-nums">{formatRupiah(totalPengeluaran)}</strong>),{' '}
-              <strong>keuntungan riil di tangan</strong> adalah{' '}
-              <strong className={labaBersihRiil >= 0 ? 'text-brand-700 tabular-nums' : 'text-red-600 tabular-nums'}>
-                {formatRupiah(labaBersihRiil)}
-              </strong>
-              . Masih ada tagihan vendor yang belum ditagih sebesar{' '}
-              <strong className="text-amber-700 tabular-nums">{formatRupiah(totalPiutang)}</strong>
-              {hMinus1Alerts.length > 0
-                ? ` (${hMinus1Alerts.length} tagihan jatuh tempo besok senilai ${formatRupiah(hMinus1Total)}).`
-                : '.'}
-            </>
-          )}
         </div>
       </section>
 
