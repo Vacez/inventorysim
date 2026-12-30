@@ -42,7 +42,8 @@ export const NAV_GROUPS = [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.VENDOR] },
       { id: 'peserta', label: 'Data Peserta', icon: Users, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.VENDOR] },
       { id: 'pemasukan', label: 'Pemasukan', icon: Wallet, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.VENDOR] },
-      { id: 'pembayaran', label: 'Pembayaran & Piutang', icon: CreditCard, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.VENDOR] },
+      { id: 'riwayat_pembayaran', label: 'Pembayaran', icon: CreditCard, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.VENDOR] },
+      { id: 'pembayaran', label: 'Piutang & Tagihan', icon: BellRing, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.VENDOR] },
       { id: 'pengeluaran', label: 'Pengeluaran', icon: ArrowUpRight, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT] },
       { id: 'absensi', label: 'Absensi Pegawai', icon: UserCheck, roles: [ROLES.SUPER_ADMIN, ROLES.ADMIN_INPUT, ROLES.PEGAWAI] },
     ],
@@ -557,7 +558,7 @@ export default function LayoutShell({
           : [
               { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
               { id: 'peserta', label: 'Peserta', icon: Users },
-              { id: 'pembayaran', label: 'Bayar', icon: CreditCard, badge: urgentAlerts.length },
+              { id: 'pembayaran', label: 'Piutang', icon: BellRing, badge: urgentAlerts.length },
               { id: 'laporan_keuangan', label: 'Laporan', icon: FileSpreadsheet },
             ]
         ).map((tab) => {

@@ -30,6 +30,7 @@ export default function PaymentFormModal({
   const [form, setForm] = useState({
     vendorId: defaultVendor,
     peroranganId: '',
+    pesertaId: '',
     tanggal: getTodayISO(),
     jenis: 'Cicilan',
     metode: 'Transfer Bank',
@@ -43,6 +44,7 @@ export default function PaymentFormModal({
       setForm({
         vendorId: editingPayment.vendorId,
         peroranganId: editingPayment.peroranganId || '',
+        pesertaId: editingPayment.pesertaId || '',
         tanggal: editingPayment.tanggal,
         jenis: editingPayment.jenis,
         metode: editingPayment.metode,
@@ -54,6 +56,7 @@ export default function PaymentFormModal({
         vendorId:
           prefill?.vendorId || (globalVendorId !== 'ALL' ? globalVendorId : vendors[0]?.id || 'AG'),
         peroranganId: prefill?.peroranganId || '',
+        pesertaId: prefill?.pesertaId || '',
         tanggal: getTodayISO(),
         jenis: prefill?.jenis || 'Cicilan',
         metode: 'Transfer Bank',
@@ -76,6 +79,27 @@ export default function PaymentFormModal({
     [vendorOperators, form.peroranganId]
   );
 
+  const selectableParticipants = useMemo(() => {
+    return participants
+      .filter((p) => p.vendorId === form.vendorId)
+      .filter((p) => {
+        if (!form.peroranganId) return true;
+        return p.peroranganId === form.peroranganId;
+      })
+      .sort((a, b) => {
+        const sisaA = Math.max(0, (Number(a.tarif) || 0) - (Number(a.jumlahBayar) || 0));
+        const sisaB = Math.max(0, (Number(b.tarif) || 0) - (Number(b.jumlahBayar) || 0));
+        if (sisaA > 0 && sisaB === 0) return -1;
+        if (sisaA === 0 && sisaB > 0) return 1;
+        return a.nama.localeCompare(b.nama);
+      });
+  }, [participants, form.vendorId, form.peroranganId]);
+
+  const selectedPeserta = useMemo(
+    () => (form.pesertaId ? participants.find((p) => p.id === form.pesertaId) || null : null),
+    [participants, form.pesertaId]
+  );
+
   const vendorBalance = useMemo(
     () => computeVendorSummary(form.vendorId, participants, payments),
     [form.vendorId, participants, payments]
@@ -89,19 +113,36 @@ export default function PaymentFormModal({
     [form.peroranganId, participants, payments]
   );
 
-  const activeBalance = operatorBalance || vendorBalance;
+  const pesertaBalance = useMemo(() => {
+    if (!selectedPeserta) return null;
+    const totalTagihan = Number(selectedPeserta.tarif) || 0;
+    const totalSetoran = Math.max(0, Number(selectedPeserta.jumlahBayar) || 0);
+    const diff = totalTagihan - totalSetoran;
+    return {
+      totalTagihan,
+      totalSetoran,
+      kurangBayar: diff > 0 ? diff : 0,
+      lebihBayar: diff < 0 ? Math.abs(diff) : 0,
+    };
+  }, [selectedPeserta]);
+
+  const activeBalance = pesertaBalance || operatorBalance || vendorBalance;
 
   const priorPayments = useMemo(
     () =>
       payments
         .filter((p) => {
           if (p.vendorId !== form.vendorId) return false;
-          if (form.peroranganId && p.peroranganId !== form.peroranganId) return false;
+          if (form.pesertaId) {
+            if (p.pesertaId !== form.pesertaId) return false;
+          } else if (form.peroranganId && p.peroranganId !== form.peroranganId) {
+            return false;
+          }
           if (editingPayment && p.id === editingPayment.id) return false;
           return true;
         })
         .sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1)),
-    [payments, form.vendorId, form.peroranganId, editingPayment]
+    [payments, form.vendorId, form.peroranganId, form.pesertaId, editingPayment]
   );
 
   if (!isOpen) return null;
@@ -110,7 +151,9 @@ export default function PaymentFormModal({
   const editingCountsTowardScope =
     editingPayment &&
     editingPayment.vendorId === form.vendorId &&
-    (!form.peroranganId || editingPayment.peroranganId === form.peroranganId);
+    (form.pesertaId
+      ? editingPayment.pesertaId === form.pesertaId
+      : !form.peroranganId || editingPayment.peroranganId === form.peroranganId);
   const previousPaid = editingCountsTowardScope
     ? Math.max(0, activeBalance.totalSetoran - (Number(editingPayment.nominal) || 0))
     : activeBalance.totalSetoran;
@@ -123,6 +166,12 @@ export default function PaymentFormModal({
     if (!orgId) return 'Umum Vendor';
     return peroranganList.find((o) => o.id === orgId)?.nama || 'Operator';
   };
+
+  const scopeLabel = selectedPeserta
+    ? selectedPeserta.nama
+    : selectedOperator
+    ? selectedOperator.nama
+    : `Vendor ${form.vendorId}`;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -174,6 +223,7 @@ export default function PaymentFormModal({
                   onSwitchToAddCicilan({
                     vendorId: editingPayment.vendorId,
                     peroranganId: editingPayment.peroranganId || '',
+                    pesertaId: editingPayment.pesertaId || '',
                     jenis: 'Cicilan',
                     nominal: '',
                   })
@@ -193,14 +243,14 @@ export default function PaymentFormModal({
                 value={form.vendorId}
                 onChange={(e) => {
                   const nextVendor = e.target.value;
-                  const firstOp = peroranganList.find((o) => o.vendorId === nextVendor);
-                  const stillValid = peroranganList.some(
+                  const stillValidOp = peroranganList.some(
                     (o) => o.id === form.peroranganId && o.vendorId === nextVendor
                   );
                   setForm({
                     ...form,
                     vendorId: nextVendor,
-                    peroranganId: stillValid ? form.peroranganId : firstOp?.id || '',
+                    peroranganId: stillValidOp ? form.peroranganId : '',
+                    pesertaId: '',
                   });
                 }}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
@@ -214,10 +264,18 @@ export default function PaymentFormModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Pilih Operator</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Pilih Operator <span className="text-slate-400 font-normal">(Opsional)</span>
+              </label>
               <select
                 value={form.peroranganId}
-                onChange={(e) => setForm({ ...form, peroranganId: e.target.value })}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    peroranganId: e.target.value,
+                    pesertaId: '',
+                  })
+                }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
               >
                 <option value="">Umum / Gabungan Vendor</option>
@@ -230,17 +288,62 @@ export default function PaymentFormModal({
             </div>
           </div>
 
-          {/* Ringkasan Tagihan & Cicilan Sebelumnya (Scope Operator atau Vendor) */}
+          {/* Optional Specific Pembuat SIM / Peserta Selector */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Pembuat SIM / Peserta <span className="text-slate-400 font-normal">(Opsional — kosongkan untuk bayar vendor/operator langsung)</span>
+            </label>
+            <select
+              value={form.pesertaId}
+              onChange={(e) => {
+                const nextPesertaId = e.target.value;
+                const ps = participants.find((p) => p.id === nextPesertaId);
+                if (ps) {
+                  const sisa = Math.max(0, (Number(ps.tarif) || 0) - (Number(ps.jumlahBayar) || 0));
+                  setForm((prev) => ({
+                    ...prev,
+                    pesertaId: nextPesertaId,
+                    peroranganId: ps.peroranganId || prev.peroranganId,
+                    nominal: !editingPayment && sisa > 0 ? String(sisa) : prev.nominal,
+                    keterangan:
+                      !editingPayment && !prev.keterangan
+                        ? `Pembayaran SIM ${ps.nama} (${ps.jenisSim})`
+                        : prev.keterangan,
+                  }));
+                } else {
+                  setForm((prev) => ({ ...prev, pesertaId: '' }));
+                }
+              }}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
+            >
+              <option value="">
+                — {selectedOperator ? `Gabungan Operator ${selectedOperator.nama}` : 'Bayar Vendor Langsung (Semua Peserta)'} —
+              </option>
+              {selectableParticipants.map((p) => {
+                const sisa = Math.max(0, (Number(p.tarif) || 0) - (Number(p.jumlahBayar) || 0));
+                return (
+                  <option key={p.id} value={p.id}>
+                    {p.nama} ({p.jenisSim}) —{' '}
+                    {sisa > 0 ? `Sisa ${formatRupiah(sisa)}` : 'Lunas'}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+
+          {/* Ringkasan Tagihan & Cicilan Sebelumnya */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/80">
               <span className="font-bold text-slate-800">
-                {selectedOperator
+                {selectedPeserta
+                  ? `Tagihan Pembuat SIM: ${selectedPeserta.nama} (${selectedPeserta.jenisSim})`
+                  : selectedOperator
                   ? `Tagihan Operator: ${selectedOperator.nama}`
-                  : `Tagihan Gabungan Vendor (${form.vendorId})`}
+                  : `Tagihan Langsung Vendor (${form.vendorId})`}
               </span>
-              {selectedOperator && (
+              {(selectedPeserta || selectedOperator) && (
                 <span className="text-[11px] text-slate-500 tabular-nums">
-                  Total Vendor: {formatRupiah(vendorBalance.kurangBayar)} sisa
+                  Sisa Vendor: {formatRupiah(vendorBalance.kurangBayar)}
                 </span>
               )}
             </div>
@@ -272,7 +375,7 @@ export default function PaymentFormModal({
                     <div key={pay.id} className="flex items-center justify-between text-[11px] text-slate-600">
                       <span>
                         Cicilan #{idx + 1} · {formatTanggalPendek(pay.tanggal)} ·{' '}
-                        {!selectedOperator ? `${getOperatorLabel(pay.peroranganId)} · ` : ''}
+                        {!selectedOperator && !selectedPeserta ? `${getOperatorLabel(pay.peroranganId)} · ` : ''}
                         {pay.jenis}
                       </span>
                       <span className="font-bold text-slate-800 tabular-nums">{formatRupiah(pay.nominal)}</span>
@@ -295,7 +398,7 @@ export default function PaymentFormModal({
                   }
                   className="px-2.5 py-1.5 rounded-lg bg-brand-50 text-brand-700 border border-brand-200 font-bold hover:bg-brand-100"
                 >
-                  Isi Sisa Lunas{selectedOperator ? ` (${selectedOperator.nama})` : ''} ({formatRupiah(activeBalance.kurangBayar)})
+                  Isi Sisa Lunas ({scopeLabel}: {formatRupiah(activeBalance.kurangBayar)})
                 </button>
               </div>
             )}
@@ -375,7 +478,7 @@ export default function PaymentFormModal({
               <span className="text-emerald-700">{formatRupiah(projectedTotalPaid)}</span>
             </div>
             <div className="flex justify-between font-bold">
-              <span>Sisa Kurang Bayar{selectedOperator ? ` (${selectedOperator.nama})` : ''}:</span>
+              <span>Sisa Kurang Bayar ({scopeLabel}):</span>
               {projectedKurang > 0 ? (
                 <span className="text-red-600">{formatRupiah(projectedKurang)}</span>
               ) : projectedLebih > 0 ? (

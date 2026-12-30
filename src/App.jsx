@@ -86,7 +86,7 @@ export default function App() {
     currentUser?.role === ROLES.PEGAWAI ? 'absensi' : 'dashboard'
   );
   const [pesertaFilters, setPesertaFilters] = useState({});
-  const [pembayaranTab, setPembayaranTab] = useState('pembayaran');
+  const [pembayaranTab, setPembayaranTab] = useState('piutang');
   const [globalVendorId, setGlobalVendorId] = useState('ALL');
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
@@ -158,7 +158,7 @@ export default function App() {
       setPesertaFilters(opts);
     }
     if (page === 'pembayaran') {
-      setPembayaranTab(opts?.tab || 'pembayaran');
+      setPembayaranTab(opts?.tab === 'tagihan' ? 'tagihan' : 'piutang');
     }
     setActivePage(page);
   };
@@ -226,8 +226,21 @@ export default function App() {
     setPaymentModalOpen(true);
   };
 
+  const recalcPesertaPayStatus = (tarif, jumlahBayar) => {
+    const t = Number(tarif) || 0;
+    const paid = Math.max(0, Number(jumlahBayar) || 0);
+    if (t > 0 && paid >= t) return 'Lunas';
+    if (paid > 0) return 'DP';
+    return 'Belum Bayar';
+  };
+
   const handleSavePayment = (payload) => {
     if (editingPayment) {
+      const oldPesertaId = editingPayment.pesertaId || '';
+      const newPesertaId = payload.pesertaId || '';
+      const oldNominal = Number(editingPayment.nominal) || 0;
+      const newNominal = Number(payload.nominal) || 0;
+
       setPayments((prev) =>
         prev.map((p) =>
           p.id === editingPayment.id
@@ -235,37 +248,86 @@ export default function App() {
                 ...p,
                 vendorId: payload.vendorId,
                 peroranganId: payload.peroranganId || '',
+                pesertaId: newPesertaId,
                 tanggal: payload.tanggal,
                 jenis: payload.jenis,
                 metode: payload.metode,
-                nominal: payload.nominal,
+                nominal: newNominal,
                 keterangan: payload.keterangan,
               }
             : p
         )
       );
+
+      if (oldPesertaId || newPesertaId) {
+        setParticipants((prev) =>
+          prev.map((ps) => {
+            let nextPaid = Math.max(0, Number(ps.jumlahBayar) || 0);
+            let changed = false;
+            if (oldPesertaId && ps.id === oldPesertaId) {
+              nextPaid = Math.max(0, nextPaid - oldNominal);
+              changed = true;
+            }
+            if (newPesertaId && ps.id === newPesertaId) {
+              nextPaid = Math.max(0, nextPaid + newNominal);
+              changed = true;
+            }
+            if (!changed) return ps;
+            return {
+              ...ps,
+              jumlahBayar: nextPaid,
+              statusBayar: recalcPesertaPayStatus(ps.tarif, nextPaid),
+            };
+          })
+        );
+      }
+
       addLog('PEMBAYARAN', `Mengubah pembayaran ${editingPayment.noPembayaran}`);
       showToast(`Pembayaran ${editingPayment.noPembayaran} diperbarui.`);
     } else {
       const noPembayaran = generatePaymentCode(payments);
+      const newPesertaId = payload.pesertaId || '';
+      const nominalNum = Number(payload.nominal) || 0;
       const newPay = {
         id: `pay-${Date.now()}`,
         noPembayaran,
         vendorId: payload.vendorId,
         peroranganId: payload.peroranganId || '',
+        pesertaId: newPesertaId,
         tanggal: payload.tanggal,
         jenis: payload.jenis,
         metode: payload.metode,
-        nominal: payload.nominal,
+        nominal: nominalNum,
         keterangan: payload.keterangan,
         dicatatOleh: currentUser?.nama || 'Admin',
       };
       setPayments((prev) => [newPay, ...prev]);
+
+      if (newPesertaId) {
+        setParticipants((prev) =>
+          prev.map((ps) => {
+            if (ps.id !== newPesertaId) return ps;
+            const nextPaid = Math.max(0, (Number(ps.jumlahBayar) || 0) + nominalNum);
+            return {
+              ...ps,
+              jumlahBayar: nextPaid,
+              statusBayar: recalcPesertaPayStatus(ps.tarif, nextPaid),
+            };
+          })
+        );
+      }
+
       if (payload.invoiceId) {
         setInvoices((prev) => prev.map((inv) => (inv.id === payload.invoiceId ? { ...inv, status: 'lunas' } : inv)));
       }
-      addLog('PEMBAYARAN', `Mencatat setoran ${noPembayaran} (${payload.vendorId}) sebesar Rp ${payload.nominal}`);
-      showToast(`Setoran ${noPembayaran} berhasil dicatat.`);
+      const targetPeserta = newPesertaId ? participants.find((ps) => ps.id === newPesertaId) : null;
+      addLog(
+        'PEMBAYARAN',
+        `Mencatat setoran ${noPembayaran} (${payload.vendorId}${targetPeserta ? ` · ${targetPeserta.nama}` : ''}) sebesar Rp ${nominalNum}`
+      );
+      showToast(
+        `Setoran ${noPembayaran}${targetPeserta ? ` untuk ${targetPeserta.nama}` : ''} berhasil dicatat.`
+      );
     }
     setPaymentModalOpen(false);
     setEditingPayment(null);
@@ -275,6 +337,20 @@ export default function App() {
   const handleDeletePayment = (id) => {
     const target = payments.find((p) => p.id === id);
     setPayments((prev) => prev.filter((p) => p.id !== id));
+    if (target?.pesertaId) {
+      const delNominal = Number(target.nominal) || 0;
+      setParticipants((prev) =>
+        prev.map((ps) => {
+          if (ps.id !== target.pesertaId) return ps;
+          const nextPaid = Math.max(0, (Number(ps.jumlahBayar) || 0) - delNominal);
+          return {
+            ...ps,
+            jumlahBayar: nextPaid,
+            statusBayar: recalcPesertaPayStatus(ps.tarif, nextPaid),
+          };
+        })
+      );
+    }
     addLog('HAPUS_PEMBAYARAN', `Menghapus pembayaran ${target?.noPembayaran || id}`);
     showToast('Data pembayaran dihapus.');
   };
@@ -530,12 +606,39 @@ export default function App() {
             participants={participants}
             globalVendorId={effectiveVendorId}
             onNavigate={handleNavigate}
-            onUpdateParticipantPayment={handleUpdateParticipant}
+          />
+        )}
+
+        {activePage === 'riwayat_pembayaran' && (
+          <PembayaranView
+            mode="riwayat"
+            currentUser={currentUser}
+            vendors={vendors}
+            peroranganList={peroranganList}
+            participants={participants}
+            payments={payments}
+            invoices={invoices}
+            globalVendorId={effectiveVendorId}
+            initialTab="pembayaran"
+            onOpenAddPayment={() => handleOpenQuickPay(null)}
+            onOpenQuickPay={handleOpenQuickPay}
+            onOpenVendorDetail={setDetailVendorId}
+            onOpenEditPayment={(pay) => {
+              setEditingPayment(pay);
+              setPaymentPrefill(null);
+              setPaymentModalOpen(true);
+            }}
+            onDeletePayment={handleDeletePayment}
+            onOpenKwitansi={setKwitansiPayment}
+            onAddInvoice={handleAddInvoice}
+            onMarkInvoicePaid={handleMarkInvoicePaid}
+            onDeleteInvoice={handleDeleteInvoice}
           />
         )}
 
         {activePage === 'pembayaran' && (
           <PembayaranView
+            mode="piutang_tagihan"
             currentUser={currentUser}
             vendors={vendors}
             peroranganList={peroranganList}

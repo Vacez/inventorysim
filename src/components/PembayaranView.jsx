@@ -35,7 +35,8 @@ export default function PembayaranView({
   payments,
   invoices = [],
   globalVendorId,
-  initialTab = 'pembayaran',
+  mode = 'piutang_tagihan', // 'riwayat' | 'piutang_tagihan'
+  initialTab = 'piutang',
   onOpenAddPayment,
   onOpenQuickPay,
   onOpenVendorDetail,
@@ -46,7 +47,10 @@ export default function PembayaranView({
   onMarkInvoicePaid,
   onDeleteInvoice,
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const isRiwayatMode = mode === 'riwayat';
+  const [activeTab, setActiveTab] = useState(
+    isRiwayatMode ? 'pembayaran' : initialTab === 'tagihan' ? 'tagihan' : 'piutang'
+  );
   // Filters for Riwayat Pembayaran tab
   const [operatorFilter, setOperatorFilter] = useState('ALL');
   const [jenisFilter, setJenisFilter] = useState('ALL');
@@ -60,15 +64,34 @@ export default function PembayaranView({
   const [statusPiutangFilter, setStatusPiutangFilter] = useState('ALL');
   const [piutangOperatorFilter, setPiutangOperatorFilter] = useState('ALL');
   const [expandedVendors, setExpandedVendors] = useState({});
+  const [expandedPiutangOperators, setExpandedPiutangOperators] = useState({});
   const [tagihanRincian, setTagihanRincian] = useState(true);
 
   const toggleVendorExpand = (vendorId) => {
     setExpandedVendors((prev) => ({ ...prev, [vendorId]: !prev[vendorId] }));
   };
 
+  const togglePiutangOperatorExpand = (key) => {
+    setExpandedPiutangOperators((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const getPesertaPayInfo = (p) => {
+    const tarif = Number(p.tarif) || 0;
+    const paid = Math.max(0, Number(p.jumlahBayar) || 0);
+    const sisa = Math.max(0, tarif - paid);
+    const status = tarif > 0 && paid >= tarif ? 'Lunas' : paid > 0 ? 'DP' : 'Belum Bayar';
+    return { tarif, paid, sisa, status };
+  };
+
   useEffect(() => {
-    if (initialTab) setActiveTab(initialTab);
-  }, [initialTab]);
+    if (isRiwayatMode) {
+      setActiveTab('pembayaran');
+    } else if (initialTab === 'tagihan' || initialTab === 'piutang') {
+      setActiveTab(initialTab);
+    } else {
+      setActiveTab('piutang');
+    }
+  }, [initialTab, isRiwayatMode]);
 
   const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
   const canDelete = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
@@ -150,19 +173,30 @@ export default function PembayaranView({
         const vOps = peroranganList
           .filter((o) => o.vendorId === v.id)
           .filter((o) => piutangOperatorFilter === 'ALL' || o.id === piutangOperatorFilter)
-          .map((op) => ({
-            op,
-            ...computePeroranganSummary(
+          .map((op) => {
+            const summary = computePeroranganSummary(
               op.id,
               piutangParticipants.filter((p) => p.vendorId === v.id),
               payments.filter((pay) => pay.vendorId === v.id)
-            ),
-          }));
+            );
+            const participantsWithPay = [...summary.participants]
+              .map((p) => ({ ...p, payInfo: getPesertaPayInfo(p) }))
+              .sort((a, b) => b.payInfo.sisa - a.payInfo.sisa);
+            return {
+              op,
+              ...summary,
+              participantsWithPay,
+              unpaidCount: participantsWithPay.filter((p) => p.payInfo.sisa > 0).length,
+            };
+          });
 
         // Handle any direct participants/payments without operator on this vendor
-        const directParticipants = piutangParticipants.filter((p) => p.vendorId === v.id && !p.peroranganId);
+        const directParticipants = piutangParticipants
+          .filter((p) => p.vendorId === v.id && !p.peroranganId)
+          .map((p) => ({ ...p, payInfo: getPesertaPayInfo(p) }))
+          .sort((a, b) => b.payInfo.sisa - a.payInfo.sisa);
         const directPayments = payments.filter((pay) => pay.vendorId === v.id && !pay.peroranganId);
-        const directTagihan = directParticipants.reduce((s, p) => s + (Number(p.tarif) || 0), 0);
+        const directTagihan = directParticipants.reduce((s, p) => s + p.payInfo.tarif, 0);
         const directSetoran = directPayments.reduce((s, p) => s + (Number(p.nominal) || 0), 0);
         const hasDirect = directParticipants.length > 0 || directPayments.length > 0;
         const directDiff = directTagihan - directSetoran;
@@ -175,6 +209,8 @@ export default function PembayaranView({
                 totalSetoran: directSetoran,
                 kurangBayar: directDiff > 0 ? directDiff : 0,
                 lebihBayar: directDiff < 0 ? Math.abs(directDiff) : 0,
+                participantsWithPay: directParticipants,
+                unpaidCount: directParticipants.filter((p) => p.payInfo.sisa > 0).length,
                 statusPiutang:
                   directTagihan === 0 && directSetoran === 0
                     ? 'Lunas'
@@ -318,7 +354,7 @@ export default function PembayaranView({
   return (
     <div className="space-y-4">
       {/* 4 Unified KPI Cards */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className={`grid sm:grid-cols-2 ${isRiwayatMode ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-4`}>
         <div className="rounded-2xl bg-white border border-slate-200 p-5">
           <div className="text-xs font-bold uppercase tracking-wide text-slate-400">Total Tagihan</div>
           <div className="text-2xl font-extrabold text-slate-900 tabular-nums mt-1">
@@ -330,7 +366,7 @@ export default function PembayaranView({
         <div className="rounded-2xl bg-white border border-slate-200 p-5">
           <div className="text-xs font-bold uppercase tracking-wide text-slate-400">Sudah Dibayar (Kas Masuk)</div>
           <div className="text-2xl font-extrabold text-emerald-600 tabular-nums mt-1">
-            {formatRupiah(activeTab === 'pembayaran' ? totalFiltered : piutangTotals.dibayar)}
+            {formatRupiah(isRiwayatMode ? totalFiltered : piutangTotals.dibayar)}
           </div>
           <div className="text-xs text-slate-500 mt-1">
             {filteredPayments.length} transaksi setoran DP, cicilan &amp; pelunasan
@@ -349,74 +385,73 @@ export default function PembayaranView({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('tagihan')}
-          className="rounded-2xl bg-white border border-slate-200 hover:border-brand-500 p-5 text-left flex flex-col justify-center transition-colors"
-        >
-          <span className="text-sm font-bold text-brand-700 flex items-center gap-1.5">
-            <span>Tagihan &amp; Jatuh Tempo</span>
-            <ArrowRight className="w-4 h-4" />
-          </span>
-          <span className="text-xs text-slate-500 mt-1">
-            {urgentInvoiceCount > 0
-              ? `${urgentInvoiceCount} tagihan butuh tindak lanjut (besok / telat)`
-              : 'Semua jadwal tagihan aman terkendali'}
-          </span>
-        </button>
-      </div>
-
-      {/* Sub-Tab Switcher (Pembayaran | Piutang | Tagihan) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 p-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('pembayaran')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors ${
-              activeTab === 'pembayaran'
-                ? 'bg-brand-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>Riwayat Pembayaran ({filteredPayments.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('piutang')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors ${
-              activeTab === 'piutang'
-                ? 'bg-brand-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <CircleDollarSign className="w-4 h-4" />
-            <span>Rekap Piutang Vendor &amp; Operator ({piutangRows.length})</span>
-          </button>
+        {!isRiwayatMode && (
           <button
             type="button"
             onClick={() => setActiveTab('tagihan')}
-            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors ${
-              activeTab === 'tagihan'
-                ? 'bg-brand-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
+            className="rounded-2xl bg-white border border-slate-200 hover:border-brand-500 p-5 text-left flex flex-col justify-center transition-colors"
           >
-            <BellRing className="w-4 h-4" />
-            <span>Tagihan</span>
-            {urgentInvoiceCount > 0 && (
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  activeTab === 'tagihan'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-amber-100 text-amber-800 border border-amber-200'
-                }`}
-              >
-                {urgentInvoiceCount}
-              </span>
-            )}
+            <span className="text-sm font-bold text-brand-700 flex items-center gap-1.5">
+              <span>Tagihan &amp; Jatuh Tempo</span>
+              <ArrowRight className="w-4 h-4" />
+            </span>
+            <span className="text-xs text-slate-500 mt-1">
+              {urgentInvoiceCount > 0
+                ? `${urgentInvoiceCount} tagihan butuh tindak lanjut (besok / telat)`
+                : 'Semua jadwal tagihan aman terkendali'}
+            </span>
           </button>
-        </div>
+        )}
+      </div>
+
+      {/* Header / Sub-Tab Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 p-2">
+        {isRiwayatMode ? (
+          <div className="flex items-center gap-2 px-3 py-1.5">
+            <CreditCard className="w-4 h-4 text-brand-600" />
+            <span className="text-sm font-bold text-slate-900">
+              Riwayat Pembayaran ({filteredPayments.length})
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('piutang')}
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors ${
+                activeTab === 'piutang'
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <CircleDollarSign className="w-4 h-4" />
+              <span>Rekap Piutang Vendor &amp; Operator ({piutangRows.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('tagihan')}
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-colors ${
+                activeTab === 'tagihan'
+                  ? 'bg-brand-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <BellRing className="w-4 h-4" />
+              <span>Tagihan</span>
+              {urgentInvoiceCount > 0 && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    activeTab === 'tagihan'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-amber-100 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {urgentInvoiceCount}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {canModify && (
           <button
@@ -574,6 +609,7 @@ export default function PembayaranView({
                     filteredPayments.map((p) => {
                       const vendor = vendors.find((v) => v.id === p.vendorId);
                       const operator = getOperatorObj(p.peroranganId);
+                      const pesertaObj = p.pesertaId ? participants.find((ps) => ps.id === p.pesertaId) : null;
                       return (
                         <tr key={p.id} className="hover:bg-slate-50/70">
                           <td className="py-3 px-3 whitespace-nowrap">
@@ -588,6 +624,11 @@ export default function PembayaranView({
                                 {operator ? operator.nama : 'Umum Vendor'}
                               </span>
                             </div>
+                            {pesertaObj && (
+                              <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
+                                Pembuat SIM: {pesertaObj.nama} ({pesertaObj.jenisSim})
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-3">
                             <span
@@ -878,73 +919,216 @@ export default function PembayaranView({
                         className="py-3.5 px-4 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {onOpenVendorDetail && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenVendorDetail(r.vendor.id)}
-                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
-                          >
-                            <Eye className="w-3.5 h-3.5" /> Detail
-                          </button>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {canModify && onOpenQuickPay && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenQuickPay({
+                                  vendorId: r.vendor.id,
+                                  peroranganId: '',
+                                  nominal: r.kurangBayar > 0 ? r.kurangBayar : '',
+                                  jenis: 'Cicilan',
+                                  keterangan: `Setoran langsung vendor ${r.vendor.kode}`,
+                                })
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+                            >
+                              Catat Bayar
+                            </button>
+                          )}
+                          {onOpenVendorDetail && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenVendorDetail(r.vendor.id)}
+                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
+                            >
+                              <Eye className="w-3.5 h-3.5" /> Detail
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
 
                     {/* Operator Sub-Rows (Tampil hanya saat vendor diklik) */}
-                    {isExpanded && r.operators.map((opRow) => (
-                      <tr key={`${r.vendor.id}-${opRow.op.id || 'umum'}`} className="hover:bg-slate-50/70 text-xs">
-                        <td className="py-2.5 pl-10 pr-4">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-slate-400">↳</span>
-                            <span className="font-bold text-slate-800">Operator: {opRow.op.nama}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-400 pl-4">
-                            {opRow.totalPeserta} peserta
-                            {opRow.op.telepon && opRow.op.telepon !== '-' ? ` · ${opRow.op.telepon}` : ''}
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-semibold text-slate-700 tabular-nums">
-                          {formatRupiah(opRow.totalTagihan)}
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-bold text-emerald-700 tabular-nums">
-                          {formatRupiah(opRow.totalSetoran)}
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-bold tabular-nums">
-                          {opRow.kurangBayar > 0 ? (
-                            <span className="text-red-600">{formatRupiah(opRow.kurangBayar)}</span>
-                          ) : opRow.lebihBayar > 0 ? (
-                            <span className="text-sky-700">Titipan {formatRupiah(opRow.lebihBayar)}</span>
-                          ) : (
-                            <span className="text-emerald-700">Rp 0</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <div className="flex items-center gap-2">
-                            <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${
-                                  opRow.kurangBayar === 0 ? 'bg-emerald-500' : 'bg-amber-500'
-                                }`}
-                                style={{ width: `${opRow.progressPct}%` }}
-                              />
-                            </div>
-                            <span className="text-[11px] font-bold text-slate-500 tabular-nums w-9 text-right">
-                              {opRow.progressPct}%
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <span
-                            className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${statusPiutangBadge(
-                              opRow.statusPiutang
-                            )}`}
+                    {isExpanded && r.operators.map((opRow) => {
+                      const opKey = `${r.vendor.id}-${opRow.op.id || 'umum'}`;
+                      const hasPeserta = (opRow.participantsWithPay || []).length > 0;
+                      const isOpExpanded = Boolean(expandedPiutangOperators[opKey]);
+                      return (
+                        <React.Fragment key={opKey}>
+                          <tr
+                            onClick={() => hasPeserta && togglePiutangOperatorExpand(opKey)}
+                            className={`hover:bg-slate-50/70 text-xs ${hasPeserta ? 'cursor-pointer' : ''}`}
                           >
-                            {opRow.statusPiutang === 'Titipan' ? 'Titipan / Lebih' : opRow.statusPiutang}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-4" />
-                      </tr>
-                    ))}
+                            <td className="py-2.5 pl-10 pr-4">
+                              <div className="flex items-start gap-1.5">
+                                {hasPeserta ? (
+                                  <span className="mt-0.5 text-slate-400 shrink-0">
+                                    {isOpExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-400">↳</span>
+                                )}
+                                <div>
+                                  <div className="font-bold text-slate-800">
+                                    {opRow.op.id ? `Operator: ${opRow.op.nama}` : opRow.op.nama}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400">
+                                    {opRow.totalPeserta} peserta
+                                    {opRow.op.telepon && opRow.op.telepon !== '-' ? ` · ${opRow.op.telepon}` : ''}
+                                    {hasPeserta && (
+                                      <span className="ml-1.5">
+                                        ·{' '}
+                                        {opRow.unpaidCount > 0 ? (
+                                          <span className="text-red-600 font-semibold">{opRow.unpaidCount} belum lunas</span>
+                                        ) : (
+                                          <span className="text-emerald-700 font-semibold">semua lunas</span>
+                                        )}
+                                        <span className="text-brand-700 ml-1">
+                                          ({isOpExpanded ? 'tutup' : 'klik lihat pembuat SIM'})
+                                        </span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-semibold text-slate-700 tabular-nums">
+                              {formatRupiah(opRow.totalTagihan)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-bold text-emerald-700 tabular-nums">
+                              {formatRupiah(opRow.totalSetoran)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-bold tabular-nums">
+                              {opRow.kurangBayar > 0 ? (
+                                <span className="text-red-600">{formatRupiah(opRow.kurangBayar)}</span>
+                              ) : opRow.lebihBayar > 0 ? (
+                                <span className="text-sky-700">Titipan {formatRupiah(opRow.lebihBayar)}</span>
+                              ) : (
+                                <span className="text-emerald-700">Rp 0</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${
+                                      opRow.kurangBayar === 0 ? 'bg-emerald-500' : 'bg-amber-500'
+                                    }`}
+                                    style={{ width: `${opRow.progressPct}%` }}
+                                  />
+                                </div>
+                                <span className="text-[11px] font-bold text-slate-500 tabular-nums w-9 text-right">
+                                  {opRow.progressPct}%
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <span
+                                className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${statusPiutangBadge(
+                                  opRow.statusPiutang
+                                )}`}
+                              >
+                                {opRow.statusPiutang === 'Titipan' ? 'Titipan / Lebih' : opRow.statusPiutang}
+                              </span>
+                            </td>
+                            <td
+                              className="py-2.5 px-4 text-right whitespace-nowrap"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {canModify && onOpenQuickPay && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenQuickPay({
+                                      vendorId: r.vendor.id,
+                                      peroranganId: opRow.op.id || '',
+                                      nominal: opRow.kurangBayar > 0 ? opRow.kurangBayar : '',
+                                      jenis: 'Cicilan',
+                                      keterangan: opRow.op.id
+                                        ? `Setoran operator ${opRow.op.nama} (${r.vendor.kode})`
+                                        : `Setoran langsung vendor ${r.vendor.kode}`,
+                                    })
+                                  }
+                                  className="px-2.5 py-1 rounded-lg border border-brand-200 bg-brand-50 hover:bg-brand-100 text-brand-700 text-[11px] font-bold"
+                                >
+                                  Catat Bayar
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+
+                          {/* Pembuat SIM / Peserta Sub-Sub-Rows */}
+                          {isOpExpanded &&
+                            (opRow.participantsWithPay || []).map((p) => (
+                              <tr key={p.id} className="bg-slate-50/80 text-[11px]">
+                                <td className="py-2 pl-16 pr-4">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="text-slate-400">•</span>
+                                    <span className="font-bold text-slate-900">{p.nama}</span>
+                                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-semibold">
+                                      {p.jenisSim}
+                                    </span>
+                                    <span className="text-slate-400">{p.noList || p.noReg}</span>
+                                  </div>
+                                </td>
+                                <td className="py-2 px-4 text-right tabular-nums text-slate-700">
+                                  {formatRupiah(p.payInfo.tarif)}
+                                </td>
+                                <td className="py-2 px-4 text-right tabular-nums font-semibold text-emerald-700">
+                                  {formatRupiah(p.payInfo.paid)}
+                                </td>
+                                <td className="py-2 px-4 text-right tabular-nums font-bold">
+                                  {p.payInfo.sisa > 0 ? (
+                                    <span className="text-red-600">{formatRupiah(p.payInfo.sisa)}</span>
+                                  ) : (
+                                    <span className="text-emerald-700">Rp 0</span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-4">
+                                  <span className="text-slate-400">{formatTanggalPendek(p.tanggalDaftar)}</span>
+                                </td>
+                                <td className="py-2 px-4">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full border font-bold ${
+                                      p.payInfo.status === 'Lunas'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : p.payInfo.status === 'DP'
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-red-50 text-red-700 border-red-200'
+                                    }`}
+                                  >
+                                    {p.payInfo.status}
+                                  </span>
+                                </td>
+                                <td className="py-2 px-4 text-right whitespace-nowrap">
+                                  {canModify && onOpenQuickPay && p.payInfo.sisa > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onOpenQuickPay({
+                                          vendorId: p.vendorId,
+                                          peroranganId: p.peroranganId || '',
+                                          pesertaId: p.id,
+                                          nominal: p.payInfo.sisa,
+                                          jenis: 'Pelunasan',
+                                          keterangan: `Pembayaran SIM ${p.nama} (${p.jenisSim})`,
+                                        })
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                                    >
+                                      Catat Bayar
+                                    </button>
+                                  ) : (
+                                    <span className="text-emerald-700 font-semibold">✓ Lunas</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                        </React.Fragment>
+                      );
+                    })}
                   </React.Fragment>
                   );
                 })}
@@ -1017,39 +1201,141 @@ export default function PembayaranView({
                     </button>
                     {isExpanded && (
                       <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-2">
-                        {r.operators.map((opRow) => (
-                          <div
-                            key={opRow.op.id || 'umum'}
-                            className="flex items-center justify-between gap-2 text-xs border-t border-slate-200/60 first:border-t-0 pt-1.5 first:pt-0"
-                          >
-                            <div>
-                              <div className="font-bold text-slate-800">{opRow.op.nama}</div>
-                              <div className="text-[11px] text-slate-500 tabular-nums">
-                                Tagihan {formatRupiah(opRow.totalTagihan)} · Setor {formatRupiah(opRow.totalSetoran)}
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0">
-                              {opRow.kurangBayar > 0 ? (
-                                <div className="font-bold text-red-600 tabular-nums">
-                                  Sisa {formatRupiah(opRow.kurangBayar)}
+                        {r.operators.map((opRow) => {
+                          const opKey = `${r.vendor.id}-mob-${opRow.op.id || 'umum'}`;
+                          const isOpOpen = Boolean(expandedPiutangOperators[opKey]);
+                          const pesertaList = opRow.participantsWithPay || [];
+                          return (
+                            <div
+                              key={opRow.op.id || 'umum'}
+                              className="space-y-1.5 border-t border-slate-200/60 first:border-t-0 pt-2 first:pt-0"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-800">{opRow.op.nama}</div>
+                                  <div className="text-[11px] text-slate-500 tabular-nums">
+                                    Tagihan {formatRupiah(opRow.totalTagihan)} · Setor {formatRupiah(opRow.totalSetoran)}
+                                  </div>
                                 </div>
-                              ) : opRow.lebihBayar > 0 ? (
-                                <span className="text-sky-700 font-bold text-[11px]">
-                                  Titipan {formatRupiah(opRow.lebihBayar)}
-                                </span>
-                              ) : (
-                                <span className="text-emerald-700 font-bold text-[11px]">Lunas</span>
+                                <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                                  {opRow.kurangBayar > 0 ? (
+                                    <div className="font-bold text-red-600 tabular-nums">
+                                      Sisa {formatRupiah(opRow.kurangBayar)}
+                                    </div>
+                                  ) : opRow.lebihBayar > 0 ? (
+                                    <span className="text-sky-700 font-bold text-[11px]">
+                                      Titipan {formatRupiah(opRow.lebihBayar)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-emerald-700 font-bold text-[11px]">Lunas</span>
+                                  )}
+                                  {canModify && onOpenQuickPay && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onOpenQuickPay({
+                                          vendorId: r.vendor.id,
+                                          peroranganId: opRow.op.id || '',
+                                          nominal: opRow.kurangBayar > 0 ? opRow.kurangBayar : '',
+                                          jenis: 'Cicilan',
+                                          keterangan: opRow.op.id
+                                            ? `Setoran operator ${opRow.op.nama}`
+                                            : `Setoran langsung vendor ${r.vendor.kode}`,
+                                        })
+                                      }
+                                      className="px-2 py-1 rounded-lg bg-brand-600 text-white text-[10px] font-bold"
+                                    >
+                                      Catat Bayar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {pesertaList.length > 0 && (
+                                <div>
+                                  <button
+                                    type="button"
+                                    onClick={() => togglePiutangOperatorExpand(opKey)}
+                                    className="text-[11px] font-semibold text-brand-700 flex items-center gap-1"
+                                  >
+                                    <span>
+                                      {isOpOpen ? 'Tutup' : 'Lihat'} {pesertaList.length} pembuat SIM
+                                      {opRow.unpaidCount > 0 ? ` (${opRow.unpaidCount} belum lunas)` : ''}
+                                    </span>
+                                    {isOpOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                                  </button>
+                                  {isOpOpen && (
+                                    <div className="mt-1.5 space-y-1.5 pl-2">
+                                      {pesertaList.map((p) => (
+                                        <div
+                                          key={p.id}
+                                          className="rounded-lg bg-white border border-slate-200 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
+                                        >
+                                          <div className="min-w-0">
+                                            <div className="font-bold text-slate-900 truncate">
+                                              {p.nama} · {p.jenisSim}
+                                            </div>
+                                            <div className="text-slate-500 tabular-nums">
+                                              {p.payInfo.sisa > 0 ? (
+                                                <span className="text-red-600 font-semibold">
+                                                  {p.payInfo.status} · Sisa {formatRupiah(p.payInfo.sisa)}
+                                                </span>
+                                              ) : (
+                                                <span className="text-emerald-700 font-semibold">Lunas</span>
+                                              )}
+                                            </div>
+                                          </div>
+                                          {canModify && onOpenQuickPay && p.payInfo.sisa > 0 && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                onOpenQuickPay({
+                                                  vendorId: p.vendorId,
+                                                  peroranganId: p.peroranganId || '',
+                                                  pesertaId: p.id,
+                                                  nominal: p.payInfo.sisa,
+                                                  jenis: 'Pelunasan',
+                                                  keterangan: `Pembayaran SIM ${p.nama} (${p.jenisSim})`,
+                                                })
+                                              }
+                                              className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold shrink-0"
+                                            >
+                                              Bayar
+                                            </button>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
                               )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
                 )}
 
-                {onOpenVendorDetail && (
-                  <div className="flex gap-2">
+                <div className="flex gap-2">
+                  {canModify && onOpenQuickPay && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenQuickPay({
+                          vendorId: r.vendor.id,
+                          peroranganId: '',
+                          nominal: r.kurangBayar > 0 ? r.kurangBayar : '',
+                          jenis: 'Cicilan',
+                          keterangan: `Setoran langsung vendor ${r.vendor.kode}`,
+                        })
+                      }
+                      className="flex-1 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold"
+                    >
+                      Catat Bayar
+                    </button>
+                  )}
+                  {onOpenVendorDetail && (
                     <button
                       type="button"
                       onClick={() => onOpenVendorDetail(r.vendor.id)}
@@ -1057,8 +1343,8 @@ export default function PembayaranView({
                     >
                       Detail
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
               );
             })}

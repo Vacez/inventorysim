@@ -110,7 +110,7 @@ export default function PencarianView({
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-emerald-600" /> Pembayaran Vendor ({results.payList.length})
             </h3>
-            <button type="button" onClick={() => onNavigate('pembayaran')} className="text-xs font-semibold text-brand-600 hover:underline">
+            <button type="button" onClick={() => onNavigate('riwayat_pembayaran')} className="text-xs font-semibold text-brand-600 hover:underline">
               Buka Modul
             </button>
           </div>

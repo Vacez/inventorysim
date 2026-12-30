@@ -391,11 +391,10 @@ export default function VendorView({
                 key={opt.id}
                 type="button"
                 onClick={() => setLayananFilter(opt.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
-                  layananFilter === opt.id
-                    ? 'bg-brand-600 text-white border-brand-600'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                }`}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors ${layananFilter === opt.id
+                  ? 'bg-brand-600 text-white border-brand-600'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
               >
                 {opt.label}
               </button>
@@ -422,11 +421,10 @@ export default function VendorView({
                       setSelectedVendorId(v.id);
                       setExpandedPeroranganId(null);
                     }}
-                    className={`w-full text-left rounded-xl border p-3.5 transition-all space-y-2 ${
-                      isSelected
-                        ? 'border-brand-600 bg-brand-50/40 ring-1 ring-brand-600'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
+                    className={`w-full text-left rounded-xl border p-3.5 transition-all space-y-2 ${isSelected
+                      ? 'border-brand-600 bg-brand-50/40 ring-1 ring-brand-600'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -488,11 +486,10 @@ export default function VendorView({
                       </span>
                       <h2 className="text-lg font-bold text-slate-900">{activeVendor.nama}</h2>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                          activeVendor.status === 'nonaktif'
-                            ? 'bg-slate-100 text-slate-500'
-                            : 'bg-emerald-50 text-emerald-700'
-                        }`}
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${activeVendor.status === 'nonaktif'
+                          ? 'bg-slate-100 text-slate-500'
+                          : 'bg-emerald-50 text-emerald-700'
+                          }`}
                       >
                         {activeVendor.status === 'nonaktif' ? 'Nonaktif' : 'Aktif'}
                       </span>

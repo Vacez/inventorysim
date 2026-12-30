@@ -549,7 +549,7 @@ export default function DashboardView({
             <h3 className="text-sm font-bold text-slate-900">Pembayaran Vendor Terbaru</h3>
             <button
               type="button"
-              onClick={() => onNavigate('pembayaran')}
+              onClick={() => onNavigate('riwayat_pembayaran')}
               className="text-xs font-semibold text-brand-600 hover:underline"
             >
               Semua

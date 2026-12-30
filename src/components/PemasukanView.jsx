@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Search, RotateCcw, Edit3, Info, LayoutGrid, Table2, X, PlusCircle } from 'lucide-react';
+import { Search, RotateCcw, Info, LayoutGrid, Table2, ArrowRight } from 'lucide-react';
 import { COST_COMPONENTS, ROLES } from '../data/mockData';
-import { formatRupiah, formatTanggalPendek, getTodayISO, sumCostComponents } from '../utils/formatters';
+import { formatRupiah, formatTanggalPendek, sumCostComponents } from '../utils/formatters';
 
 export default function PemasukanView({
   currentUser,
@@ -10,7 +10,6 @@ export default function PemasukanView({
   participants,
   globalVendorId,
   onNavigate,
-  onUpdateParticipantPayment,
 }) {
   const [search, setSearch] = useState('');
   const [tipeFilter, setTipeFilter] = useState('ALL');
@@ -18,14 +17,6 @@ export default function PemasukanView({
   const [tglDari, setTglDari] = useState('');
   const [tglSampai, setTglSampai] = useState('');
   const [show11Cols, setShow11Cols] = useState(false); // Ramah gaptek default: ringkas, bisa buka 11 komponen kapan saja!
-  const [editingItem, setEditingItem] = useState(null);
-  const [bayarMode, setBayarMode] = useState('cicil'); // 'cicil' | 'koreksi'
-  const [bayarForm, setBayarForm] = useState({
-    cicilanBaru: '',
-    statusBayar: 'Lunas',
-    jumlahBayar: 0,
-    catatan: '',
-  });
 
   const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
 
@@ -56,83 +47,6 @@ export default function PemasukanView({
     const totalBersih = totalTarif - totalBiaya;
     return { totalTarif, sudahMasuk, totalBiaya, totalBersih };
   }, [filtered]);
-
-  const getExistingHistory = (p) => {
-    if (Array.isArray(p.riwayatCicilan) && p.riwayatCicilan.length > 0) {
-      return p.riwayatCicilan;
-    }
-    const existing = Number(p.jumlahBayar) || 0;
-    if (existing > 0) {
-      return [
-        {
-          id: `cicil-init-${p.id}`,
-          tanggal: p.tanggalDaftar || getTodayISO(),
-          nominal: existing,
-          catatan: p.statusBayar === 'Lunas' ? 'Pelunasan awal' : 'Pembayaran / cicilan awal',
-        },
-      ];
-    }
-    return [];
-  };
-
-  const openEditBayar = (p) => {
-    setEditingItem(p);
-    const tarif = Number(p.tarif) || 0;
-    const paid = Number(p.jumlahBayar) || 0;
-    setBayarMode(paid >= tarif ? 'koreksi' : 'cicil');
-    setBayarForm({
-      cicilanBaru: '',
-      statusBayar: p.statusBayar || 'Belum Bayar',
-      jumlahBayar: paid,
-      catatan: p.catatan || '',
-    });
-  };
-
-  const handleSaveBayar = (e) => {
-    e.preventDefault();
-    if (!editingItem) return;
-    const tarif = Number(editingItem.tarif) || 0;
-    const existingPaid = Number(editingItem.jumlahBayar) || 0;
-
-    if (bayarMode === 'cicil') {
-      const tambah = Math.max(0, Number(bayarForm.cicilanBaru) || 0);
-      if (tambah <= 0) return;
-      const nextTotal = existingPaid + tambah;
-      const nextStatus = nextTotal >= tarif && tarif > 0 ? 'Lunas' : nextTotal > 0 ? 'DP' : 'Belum Bayar';
-      const prevHistory = getExistingHistory(editingItem);
-      const nextHistory = [
-        ...prevHistory,
-        {
-          id: `cicil-${Date.now()}`,
-          tanggal: getTodayISO(),
-          nominal: tambah,
-          catatan: bayarForm.catatan.trim() || `Cicilan ke-${prevHistory.length + 1}`,
-        },
-      ];
-      onUpdateParticipantPayment(editingItem.id, {
-        statusBayar: nextStatus,
-        jumlahBayar: nextTotal,
-        riwayatCicilan: nextHistory,
-        catatan: bayarForm.catatan,
-      });
-    } else {
-      const manualTotal = Math.max(0, Number(bayarForm.jumlahBayar) || 0);
-      const resolvedStatus =
-        bayarForm.statusBayar === 'Lunas'
-          ? 'Lunas'
-          : bayarForm.statusBayar === 'Belum Bayar'
-          ? 'Belum Bayar'
-          : manualTotal >= tarif && tarif > 0
-          ? 'Lunas'
-          : 'DP';
-      onUpdateParticipantPayment(editingItem.id, {
-        statusBayar: resolvedStatus,
-        jumlahBayar: manualTotal,
-        catatan: bayarForm.catatan,
-      });
-    }
-    setEditingItem(null);
-  };
 
   const badgeBayar = (status) => {
     if (status === 'Lunas') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
@@ -344,12 +258,12 @@ export default function PemasukanView({
                       <td className="py-3 px-3 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => openEditBayar(p)}
-                          title="Tambah cicilan / update status bayar"
-                          className="px-2.5 py-1 rounded-lg border border-slate-200 hover:border-brand-400 hover:bg-brand-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
+                          onClick={() => onNavigate('piutang')}
+                          title="Catat pembayaran di menu Piutang & Tagihan"
+                          className="px-2.5 py-1 rounded-lg border border-brand-200 bg-brand-50 hover:bg-brand-100 text-xs font-semibold text-brand-700 inline-flex items-center gap-1"
                         >
-                          <PlusCircle className="w-3.5 h-3.5 text-brand-600" />
-                          <span>{(Number(p.jumlahBayar) || 0) < (Number(p.tarif) || 0) ? 'Cicil' : 'Edit'}</span>
+                          <span>{(Number(p.jumlahBayar) || 0) < (Number(p.tarif) || 0) ? 'Bayar' : 'Cek'}</span>
+                          <ArrowRight className="w-3 h-3" />
                         </button>
                       </td>
                     )}
@@ -398,214 +312,17 @@ export default function PemasukanView({
               {canModify && (
                 <button
                   type="button"
-                  onClick={() => openEditBayar(p)}
-                  className="w-full py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
+                  onClick={() => onNavigate('piutang')}
+                  className="w-full py-2 rounded-xl border border-brand-200 bg-brand-50 text-xs font-bold text-brand-700 flex items-center justify-center gap-1.5"
                 >
-                  {(Number(p.jumlahBayar) || 0) < (Number(p.tarif) || 0)
-                    ? '+ Tambah Cicilan / Update Bayar'
-                    : 'Ubah Status Pembayaran'}
+                  <span>Kelola Bayar di Piutang &amp; Tagihan</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
           );
         })}
       </div>
-
-      {/* Modal Cicilan / Update Pembayaran Peserta */}
-      {editingItem && (() => {
-        const tarif = Number(editingItem.tarif) || 0;
-        const existingPaid = Number(editingItem.jumlahBayar) || 0;
-        const sisaAwal = Math.max(0, tarif - existingPaid);
-        const history = getExistingHistory(editingItem);
-        const tambahNominal = Math.max(0, Number(bayarForm.cicilanBaru) || 0);
-        const totalBaru = existingPaid + tambahNominal;
-        const sisaBaru = Math.max(0, tarif - totalBaru);
-
-        return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md max-h-[92vh] overflow-y-auto shadow-2xl">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Cicilan &amp; Pembayaran ({editingItem.nama})</h3>
-                <p className="text-[11px] text-slate-500">{editingItem.jenisSim} · {editingItem.noReg}</p>
-              </div>
-              <button type="button" onClick={() => setEditingItem(null)} className="p-1 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveBayar} className="p-5 space-y-4">
-              {/* Ringkasan Tagihan & Riwayat Cicilan */}
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2 text-xs">
-                <div className="grid grid-cols-3 gap-2 tabular-nums">
-                  <div>
-                    <div className="text-slate-500">Total Tarif</div>
-                    <div className="font-bold text-slate-900">{formatRupiah(tarif)}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500">Sudah Masuk</div>
-                    <div className="font-bold text-emerald-700">{formatRupiah(existingPaid)}</div>
-                  </div>
-                  <div>
-                    <div className="text-slate-500">Kurang Bayar</div>
-                    <div className="font-bold text-red-600">{formatRupiah(sisaAwal)}</div>
-                  </div>
-                </div>
-
-                {history.length > 0 && (
-                  <div className="pt-2 border-t border-slate-200 space-y-1">
-                    <div className="text-[11px] font-bold text-slate-600">
-                      Riwayat Cicilan ({history.length}x):
-                    </div>
-                    {history.map((h, idx) => (
-                      <div key={h.id || idx} className="flex justify-between text-[11px] text-slate-600 tabular-nums">
-                        <span>
-                          Cicilan #{idx + 1} · {formatTanggalPendek(h.tanggal)}
-                        </span>
-                        <span className="font-bold text-slate-800">{formatRupiah(h.nominal)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Mode Switcher */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setBayarMode('cicil')}
-                  className={`py-2 rounded-lg transition-colors ${
-                    bayarMode === 'cicil' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-600'
-                  }`}
-                >
-                  + Tambah Cicilan Baru
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBayarMode('koreksi')}
-                  className={`py-2 rounded-lg transition-colors ${
-                    bayarMode === 'koreksi' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-                  }`}
-                >
-                  Koreksi Total Manual
-                </button>
-              </div>
-
-              {bayarMode === 'cicil' ? (
-                <>
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-slate-600">
-                        Nominal Cicilan Sekarang (Rp)
-                      </label>
-                      {sisaAwal > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setBayarForm((prev) => ({ ...prev, cicilanBaru: String(sisaAwal) }))}
-                          className="text-[11px] font-bold text-brand-700 hover:underline"
-                        >
-                          Isi Sisa Lunas ({formatRupiah(sisaAwal)})
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="number"
-                      min="1000"
-                      step="1000"
-                      value={bayarForm.cicilanBaru}
-                      onChange={(e) => setBayarForm({ ...bayarForm, cicilanBaru: e.target.value })}
-                      placeholder="Masukkan nominal yang dicicil sekarang, misal: 500000"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-bold tabular-nums"
-                      required
-                    />
-                  </div>
-
-                  <div className="rounded-xl bg-brand-50/70 border border-brand-200 p-3 text-xs space-y-1 tabular-nums">
-                    <div className="flex justify-between text-slate-600">
-                      <span>Cicilan Awal / Sebelumnya:</span>
-                      <span className="font-semibold">{formatRupiah(existingPaid)}</span>
-                    </div>
-                    <div className="flex justify-between text-brand-700">
-                      <span>+ Cicilan Sekarang:</span>
-                      <span className="font-bold">{formatRupiah(tambahNominal)}</span>
-                    </div>
-                    <div className="flex justify-between pt-1 border-t border-brand-200 font-bold text-slate-900">
-                      <span>= Total Sudah Dibayar:</span>
-                      <span className="text-emerald-700">{formatRupiah(totalBaru)}</span>
-                    </div>
-                    <div className="flex justify-between font-bold">
-                      <span>Sisa Kurang Bayar:</span>
-                      <span className={sisaBaru > 0 ? 'text-red-600' : 'text-emerald-700'}>
-                        {sisaBaru > 0 ? formatRupiah(sisaBaru) : 'Rp 0 (Otomatis Lunas)'}
-                      </span>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Status Bayar</label>
-                    <select
-                      value={bayarForm.statusBayar}
-                      onChange={(e) => {
-                        const st = e.target.value;
-                        setBayarForm((prev) => ({
-                          ...prev,
-                          statusBayar: st,
-                          jumlahBayar: st === 'Lunas' ? tarif : st === 'Belum Bayar' ? 0 : prev.jumlahBayar,
-                        }));
-                      }}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
-                    >
-                      <option value="Belum Bayar">Belum Bayar</option>
-                      <option value="DP">DP / Cicil</option>
-                      <option value="Lunas">Lunas</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Total Jumlah Bayar (Rp)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1000"
-                      value={bayarForm.jumlahBayar}
-                      onChange={(e) => setBayarForm({ ...bayarForm, jumlahBayar: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm tabular-nums"
-                    />
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Keterangan (Opsional)</label>
-                <input
-                  type="text"
-                  value={bayarForm.catatan}
-                  onChange={(e) => setBayarForm({ ...bayarForm, catatan: e.target.value })}
-                  placeholder="Misal: Cicilan ke-2 transfer"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingItem(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
-                >
-                  {bayarMode === 'cicil' ? '+ Simpan Cicilan' : 'Simpan Koreksi'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-        );
-      })()}
     </div>
   );
 }

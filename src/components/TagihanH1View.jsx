@@ -12,6 +12,7 @@ import {
   Trash2,
   ChevronRight,
   ChevronDown,
+  Users,
 } from 'lucide-react';
 import { ROLES } from '../data/mockData';
 import {
@@ -22,6 +23,20 @@ import {
   formatTanggal,
   getDueBadgeMeta,
 } from '../utils/formatters';
+
+function getPesertaPaymentInfo(p) {
+  const tarif = Number(p.tarif) || 0;
+  const paid = Math.max(0, Number(p.jumlahBayar) || 0);
+  const sisa = Math.max(0, tarif - paid);
+  const status = tarif > 0 && paid >= tarif ? 'Lunas' : paid > 0 ? 'DP' : 'Belum Bayar';
+  return { tarif, paid, sisa, status };
+}
+
+function pesertaBadgeClass(status) {
+  if (status === 'Lunas') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (status === 'DP') return 'bg-amber-50 text-amber-800 border-amber-200';
+  return 'bg-red-50 text-red-700 border-red-200';
+}
 
 export default function TagihanH1View({
   currentUser,
@@ -41,9 +56,19 @@ export default function TagihanH1View({
   const [waPreviewInvoice, setWaPreviewInvoice] = useState(null);
   const [copied, setCopied] = useState(false);
   const [expandedVendors, setExpandedVendors] = useState({});
+  const [expandedOperators, setExpandedOperators] = useState({});
+  const [expandedInvoices, setExpandedInvoices] = useState({});
 
   const toggleVendorExpand = (vendorId) => {
     setExpandedVendors((prev) => ({ ...prev, [vendorId]: !prev[vendorId] }));
+  };
+
+  const toggleOperatorExpand = (key) => {
+    setExpandedOperators((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleInvoiceExpand = (invId) => {
+    setExpandedInvoices((prev) => ({ ...prev, [invId]: !prev[invId] }));
   };
 
   const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
@@ -64,8 +89,8 @@ export default function TagihanH1View({
   );
 
   const getOperatorName = (orgId) => {
-    if (!orgId) return '';
-    return peroranganList.find((o) => o.id === orgId)?.nama || '';
+    if (!orgId) return 'Umum Vendor';
+    return peroranganList.find((o) => o.id === orgId)?.nama || 'Operator';
   };
 
   const enrichedInvoices = useMemo(() => {
@@ -75,6 +100,25 @@ export default function TagihanH1View({
         const vendor = vendors.find((v) => v.id === inv.vendorId);
         const operator = inv.peroranganId ? peroranganList.find((o) => o.id === inv.peroranganId) : null;
         const meta = getDueBadgeMeta(inv.dueDate, inv.status);
+
+        // Compute unpaid operators & pembuat SIM under this invoice's vendor (or operator if scoped)
+        const scopedParticipants = participants.filter(
+          (p) =>
+            p.vendorId === inv.vendorId &&
+            (!inv.peroranganId || p.peroranganId === inv.peroranganId)
+        );
+        const unpaidParticipants = scopedParticipants
+          .map((p) => ({ ...p, payInfo: getPesertaPaymentInfo(p) }))
+          .filter((p) => p.payInfo.sisa > 0);
+
+        const unpaidOperators = peroranganList
+          .filter((o) => o.vendorId === inv.vendorId && (!inv.peroranganId || o.id === inv.peroranganId))
+          .map((op) => ({
+            op,
+            ...computePeroranganSummary(op.id, participants, payments),
+          }))
+          .filter((row) => row.kurangBayar > 0 || row.participants.some((p) => getPesertaPaymentInfo(p).sisa > 0));
+
         return {
           ...inv,
           vendorKode: vendor?.kode || inv.vendorId,
@@ -82,6 +126,8 @@ export default function TagihanH1View({
           vendorPic: vendor?.pic || '',
           vendorTelepon: operator?.telepon && operator.telepon !== '-' ? operator.telepon : vendor?.telepon || '',
           operatorNama: operator?.nama || '',
+          unpaidOperators,
+          unpaidParticipants,
           meta,
         };
       })
@@ -89,7 +135,7 @@ export default function TagihanH1View({
         const rank = { terlambat: 0, hari_ini: 1, h_minus_1: 2, mendatang: 3, jadwal: 4, lunas: 5 };
         return (rank[a.meta.code] ?? 9) - (rank[b.meta.code] ?? 9) || a.dueDate.localeCompare(b.dueDate);
       });
-  }, [invoices, vendors, peroranganList, globalVendorId]);
+  }, [invoices, vendors, peroranganList, participants, payments, globalVendorId]);
 
   const filteredInvoices = useMemo(() => {
     return enrichedInvoices.filter((inv) => {
@@ -110,16 +156,52 @@ export default function TagihanH1View({
 
   const vendorPositions = useMemo(() => {
     const targetVendors = globalVendorId === 'ALL' ? vendors : vendors.filter((v) => v.id === globalVendorId);
-    return targetVendors.map((v) => ({
-      vendor: v,
-      operators: peroranganList
+    return targetVendors.map((v) => {
+      const vOps = peroranganList
         .filter((o) => o.vendorId === v.id)
-        .map((op) => ({
-          op,
-          ...computePeroranganSummary(op.id, participants, payments),
-        })),
-      ...computeVendorSummary(v.id, participants, payments),
-    }));
+        .map((op) => {
+          const summary = computePeroranganSummary(op.id, participants, payments);
+          const sortedParticipants = [...summary.participants]
+            .map((p) => ({ ...p, payInfo: getPesertaPaymentInfo(p) }))
+            .sort((a, b) => b.payInfo.sisa - a.payInfo.sisa);
+          const unpaidCount = sortedParticipants.filter((p) => p.payInfo.sisa > 0).length;
+          return {
+            op,
+            ...summary,
+            participantsWithPay: sortedParticipants,
+            unpaidCount,
+          };
+        });
+
+      // Handle direct participants without operator
+      const directParticipants = participants
+        .filter((p) => p.vendorId === v.id && !p.peroranganId)
+        .map((p) => ({ ...p, payInfo: getPesertaPaymentInfo(p) }))
+        .sort((a, b) => b.payInfo.sisa - a.payInfo.sisa);
+      const directPayments = payments.filter((pay) => pay.vendorId === v.id && !pay.peroranganId);
+      const directTagihan = directParticipants.reduce((s, p) => s + p.payInfo.tarif, 0);
+      const directSetoran = directPayments.reduce((s, p) => s + (Number(p.nominal) || 0), 0);
+      const directDiff = directTagihan - directSetoran;
+      const directRow =
+        directParticipants.length > 0 || directPayments.length > 0
+          ? {
+              op: { id: '', vendorId: v.id, nama: 'Umum Vendor (Tanpa Operator)', telepon: '' },
+              totalPeserta: directParticipants.length,
+              totalTagihan: directTagihan,
+              totalSetoran: directSetoran,
+              kurangBayar: directDiff > 0 ? directDiff : 0,
+              lebihBayar: directDiff < 0 ? Math.abs(directDiff) : 0,
+              participantsWithPay: directParticipants,
+              unpaidCount: directParticipants.filter((p) => p.payInfo.sisa > 0).length,
+            }
+          : null;
+
+      return {
+        vendor: v,
+        operators: directRow ? [...vOps, directRow] : vOps,
+        ...computeVendorSummary(v.id, participants, payments),
+      };
+    });
   }, [vendors, peroranganList, participants, payments, globalVendorId]);
 
   const handleSaveInvoice = (e) => {
@@ -227,134 +309,270 @@ export default function TagihanH1View({
       </div>
 
       {/* Invoice Cards */}
-      <div className="grid md:grid-cols-2 gap-4">
+      <div className="grid md:grid-cols-2 gap-4 items-start">
         {filteredInvoices.length === 0 ? (
           <div className="md:col-span-2 rounded-2xl bg-white border border-slate-200 p-8 text-center text-sm text-slate-500">
             Tidak ada jadwal tagihan pada kategori ini.
           </div>
         ) : (
-          filteredInvoices.map((inv) => (
-            <div key={inv.id} className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-4">
-              <div className="space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${badgeTone(
-                      inv.meta.tone
-                    )}`}
-                  >
-                    {inv.meta.code === 'h_minus_1' ? (
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                    ) : inv.status === 'lunas' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <Clock className="w-3.5 h-3.5" />
-                    )}
-                    {inv.meta.label}
-                  </span>
-                  <span className="text-xs font-semibold text-slate-400">{inv.kodeTagihan}</span>
-                </div>
-
-                <div>
-                  <div className="text-sm font-bold text-slate-900">
-                    {inv.vendorKode} — {inv.vendorNama}
+          filteredInvoices.map((inv) => {
+            const isInvExpanded = Boolean(expandedInvoices[inv.id]);
+            const hasUnpaidDetail =
+              inv.unpaidOperators.length > 0 || inv.unpaidParticipants.length > 0;
+            return (
+              <div
+                key={inv.id}
+                className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${badgeTone(
+                        inv.meta.tone
+                      )}`}
+                    >
+                      {inv.meta.code === 'h_minus_1' ? (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      ) : inv.status === 'lunas' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5" />
+                      )}
+                      {inv.meta.label}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-400">{inv.kodeTagihan}</span>
                   </div>
-                  {inv.operatorNama && (
-                    <div className="text-xs font-semibold text-brand-700 mt-0.5">
-                      Operator: {inv.operatorNama}
-                    </div>
-                  )}
-                  <div className="text-xs text-slate-600 mt-0.5">{inv.judul}</div>
-                </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                   <div>
-                    <div className="text-[11px] text-slate-400">Nominal Tagihan</div>
-                    <div className="text-lg font-extrabold text-slate-900 tabular-nums">
-                      {formatRupiah(inv.nominalTagihan)}
+                    <div className="text-sm font-bold text-slate-900">
+                      {inv.vendorKode} — {inv.vendorNama}
+                    </div>
+                    {inv.operatorNama && (
+                      <div className="text-xs font-semibold text-brand-700 mt-0.5">
+                        Operator: {inv.operatorNama}
+                      </div>
+                    )}
+                    <div className="text-xs text-slate-600 mt-0.5">{inv.judul}</div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <div>
+                      <div className="text-[11px] text-slate-400">Nominal Tagihan</div>
+                      <div className="text-lg font-extrabold text-slate-900 tabular-nums">
+                        {formatRupiah(inv.nominalTagihan)}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[11px] text-slate-400">Jatuh Tempo</div>
+                      <div className="text-xs font-bold text-slate-700">{formatTanggal(inv.dueDate)}</div>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className="text-[11px] text-slate-400">Jatuh Tempo</div>
-                    <div className="text-xs font-bold text-slate-700">{formatTanggal(inv.dueDate)}</div>
+
+                  {inv.catatan && <p className="text-xs text-slate-500">{inv.catatan}</p>}
+
+                  {/* Collapsible Operator & Pembuat SIM Unpaid Detail on Invoice Card */}
+                  {inv.status !== 'lunas' && hasUnpaidDetail && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleInvoiceExpand(inv.id)}
+                        className="w-full py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-bold text-brand-700 flex items-center justify-between transition-colors"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <Users className="w-3.5 h-3.5" />
+                          <span>
+                            Rincian Belum Bayar ({inv.unpaidOperators.length} Operator ·{' '}
+                            {inv.unpaidParticipants.length} Pembuat SIM)
+                          </span>
+                        </span>
+                        {isInvExpanded ? (
+                          <ChevronDown className="w-4 h-4 shrink-0" />
+                        ) : (
+                          <ChevronRight className="w-4 h-4 shrink-0" />
+                        )}
+                      </button>
+
+                      {isInvExpanded && (
+                        <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-3 text-xs">
+                          {inv.unpaidOperators.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                Operator Belum Lunas
+                              </div>
+                              {inv.unpaidOperators.map((opRow) => (
+                                <div
+                                  key={opRow.op.id}
+                                  className="rounded-lg bg-white border border-slate-200 px-3 py-2 flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-slate-900 truncate">{opRow.op.nama}</div>
+                                    <div className="text-[11px] text-slate-500 tabular-nums">
+                                      {opRow.totalPeserta} peserta · Sisa{' '}
+                                      <strong className="text-red-600">
+                                        {formatRupiah(opRow.kurangBayar)}
+                                      </strong>
+                                    </div>
+                                  </div>
+                                  {canModify && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onOpenQuickPay({
+                                          vendorId: inv.vendorId,
+                                          peroranganId: opRow.op.id,
+                                          nominal: opRow.kurangBayar > 0 ? opRow.kurangBayar : '',
+                                          jenis: 'Cicilan',
+                                          keterangan: `Pembayaran operator ${opRow.op.nama} (${inv.kodeTagihan})`,
+                                        })
+                                      }
+                                      className="px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold shrink-0"
+                                    >
+                                      Catat Bayar
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {inv.unpaidParticipants.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                                Pembuat SIM Belum Bayar / DP ({inv.unpaidParticipants.length})
+                              </div>
+                              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+                                {inv.unpaidParticipants.map((p) => (
+                                  <div
+                                    key={p.id}
+                                    className="rounded-lg bg-white border border-slate-200 px-3 py-2 flex items-center justify-between gap-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-bold text-slate-900 truncate">{p.nama}</span>
+                                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                          {p.jenisSim}
+                                        </span>
+                                        <span
+                                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${pesertaBadgeClass(
+                                            p.payInfo.status
+                                          )}`}
+                                        >
+                                          {p.payInfo.status}
+                                        </span>
+                                      </div>
+                                      <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                                        {getOperatorName(p.peroranganId)} · Sisa{' '}
+                                        <strong className="text-red-600">
+                                          {formatRupiah(p.payInfo.sisa)}
+                                        </strong>
+                                      </div>
+                                    </div>
+                                    {canModify && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenQuickPay({
+                                            vendorId: p.vendorId,
+                                            peroranganId: p.peroranganId || '',
+                                            pesertaId: p.id,
+                                            nominal: p.payInfo.sisa,
+                                            jenis: 'Pelunasan',
+                                            keterangan: `Pembayaran SIM ${p.nama} (${p.jenisSim})`,
+                                          })
+                                        }
+                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0"
+                                      >
+                                        Catat Bayar
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {inv.status !== 'lunas' && (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                    {canModify && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenQuickPay({
+                            vendorId: inv.vendorId,
+                            peroranganId: inv.peroranganId || '',
+                            nominal: inv.nominalTagihan,
+                            jenis: 'Pelunasan',
+                            keterangan: `Pembayaran ${inv.kodeTagihan} — ${inv.judul}`,
+                            invoiceId: inv.id,
+                          })
+                        }
+                        className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+                      >
+                        Catat Bayar
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setWaPreviewInvoice(inv)}
+                      className="min-h-[40px] px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      <span>Pengingat WA</span>
+                    </button>
+
+                    {canModify && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkInvoicePaid(inv.id)}
+                        className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
+                      >
+                        Tandai Lunas
+                      </button>
+                    )}
+
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteInvoice(inv.id)}
+                        title="Hapus jadwal tagihan"
+                        className="min-h-[40px] p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
-                </div>
-
-                {inv.catatan && <p className="text-xs text-slate-500">{inv.catatan}</p>}
+                )}
               </div>
-
-              {inv.status !== 'lunas' && (
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                  {canModify && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenQuickPay({
-                          vendorId: inv.vendorId,
-                          peroranganId: inv.peroranganId || '',
-                          nominal: inv.nominalTagihan,
-                          jenis: 'Pelunasan',
-                          keterangan: `Pembayaran ${inv.kodeTagihan} — ${inv.judul}`,
-                          invoiceId: inv.id,
-                        })
-                      }
-                      className="flex-1 min-h-[40px] px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
-                    >
-                      Catat Bayar
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => setWaPreviewInvoice(inv)}
-                    className="min-h-[40px] px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>Pengingat WA</span>
-                  </button>
-
-                  {canModify && (
-                    <button
-                      type="button"
-                      onClick={() => onMarkInvoicePaid(inv.id)}
-                      className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold"
-                    >
-                      Tandai Lunas
-                    </button>
-                  )}
-
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteInvoice(inv.id)}
-                      title="Hapus jadwal tagihan"
-                      className="min-h-[40px] p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      {/* Posisi Piutang Per Vendor & Operator */}
+      {/* Posisi Piutang Per Vendor, Operator & Pembuat SIM */}
       <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5">
-        <h3 className="text-sm font-bold text-slate-900 mb-1">Rekap Posisi Piutang Per Vendor &amp; Operator</h3>
+        <h3 className="text-sm font-bold text-slate-900 mb-1">
+          Rekap Posisi Piutang Per Vendor, Operator &amp; Pembuat SIM
+        </h3>
         <p className="text-xs text-slate-500 mb-4">
-          Perhitungan otomatis dari total tarif peserta SIM dikurangi total setoran masing-masing vendor dan operator.
+          Klik vendor untuk melihat operator, lalu klik operator untuk melihat siapa saja pembuat SIM yang belum bayar. Pembayaran bisa dicatat langsung di level vendor, operator, maupun per pembuat SIM.
         </p>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                <th className="py-3 px-4">Vendor / Operator</th>
+                <th className="py-3 px-4">Vendor / Operator / Pembuat SIM</th>
                 <th className="py-3 px-4 text-right">Peserta</th>
                 <th className="py-3 px-4 text-right">Total Tagihan</th>
                 <th className="py-3 px-4 text-right">Sudah Setor</th>
                 <th className="py-3 px-4 text-right">Status Pembayaran</th>
+                {canModify && <th className="py-3 px-4 text-right">Aksi</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -362,88 +580,246 @@ export default function TagihanH1View({
                 const hasOperators = operators.length > 0;
                 const isExpanded = Boolean(expandedVendors[vendor.id]);
                 return (
-                <React.Fragment key={vendor.id}>
-                  <tr
-                    onClick={() => hasOperators && toggleVendorExpand(vendor.id)}
-                    className={`bg-slate-50/40 hover:bg-slate-100/70 ${hasOperators ? 'cursor-pointer' : ''}`}
-                  >
-                    <td className="py-3 px-4">
-                      <div className="flex items-start gap-2">
-                        {hasOperators ? (
-                          <span className="mt-0.5 text-slate-400 shrink-0">
-                            {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                          </span>
-                        ) : (
-                          <span className="w-4 shrink-0" />
-                        )}
-                        <div>
-                          <div className="font-bold text-slate-900">
-                            {vendor.kode} — {vendor.nama}
-                          </div>
-                          <div className="text-xs text-slate-500">
-                            PIC: {vendor.pic} · {vendor.telepon}
-                            {hasOperators && (
-                              <span className="ml-1.5 text-brand-700 font-semibold">
-                                · {operators.length} operator ({isExpanded ? 'tutup' : 'klik lihat'})
-                              </span>
-                            )}
+                  <React.Fragment key={vendor.id}>
+                    <tr
+                      onClick={() => hasOperators && toggleVendorExpand(vendor.id)}
+                      className={`bg-slate-50/40 hover:bg-slate-100/70 ${hasOperators ? 'cursor-pointer' : ''}`}
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-start gap-2">
+                          {hasOperators ? (
+                            <span className="mt-0.5 text-slate-400 shrink-0">
+                              {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                            </span>
+                          ) : (
+                            <span className="w-4 shrink-0" />
+                          )}
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {vendor.kode} — {vendor.nama}
+                            </div>
+                            <div className="text-xs text-slate-500">
+                              PIC: {vendor.pic} · {vendor.telepon}
+                              {hasOperators && (
+                                <span className="ml-1.5 text-brand-700 font-semibold">
+                                  · {operators.length} operator ({isExpanded ? 'tutup' : 'klik lihat'})
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-right font-semibold tabular-nums">{totalPeserta}</td>
-                    <td className="py-3 px-4 text-right font-semibold text-slate-800 tabular-nums">
-                      {formatRupiah(totalTagihan)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-bold text-emerald-700 tabular-nums">
-                      {formatRupiah(totalSetoran)}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {kurangBayar > 0 ? (
-                        <span className="font-bold text-red-600 tabular-nums">
-                          Kurang {formatRupiah(kurangBayar)}
-                        </span>
-                      ) : lebihBayar > 0 ? (
-                        <span className="inline-flex px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold tabular-nums">
-                          Titipan {formatRupiah(lebihBayar)}
-                        </span>
-                      ) : (
-                        <span className="inline-flex px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
-                          Lunas
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                  {isExpanded && operators.map((opRow) => (
-                    <tr key={opRow.op.id} className="hover:bg-slate-50/60 text-xs">
-                      <td className="py-2.5 pl-10 pr-4 text-slate-700">
-                        <span className="text-slate-400 mr-1.5">↳</span>
-                        <span className="font-semibold text-slate-900">Operator: {opRow.op.nama}</span>
-                        {opRow.op.telepon && opRow.op.telepon !== '-' && (
-                          <span className="text-slate-400 ml-1.5">({opRow.op.telepon})</span>
-                        )}
                       </td>
-                      <td className="py-2.5 px-4 text-right tabular-nums text-slate-600">{opRow.totalPeserta}</td>
-                      <td className="py-2.5 px-4 text-right tabular-nums text-slate-700">{formatRupiah(opRow.totalTagihan)}</td>
-                      <td className="py-2.5 px-4 text-right font-semibold text-emerald-700 tabular-nums">
-                        {formatRupiah(opRow.totalSetoran)}
+                      <td className="py-3 px-4 text-right font-semibold tabular-nums">{totalPeserta}</td>
+                      <td className="py-3 px-4 text-right font-semibold text-slate-800 tabular-nums">
+                        {formatRupiah(totalTagihan)}
                       </td>
-                      <td className="py-2.5 px-4 text-right">
-                        {opRow.kurangBayar > 0 ? (
+                      <td className="py-3 px-4 text-right font-bold text-emerald-700 tabular-nums">
+                        {formatRupiah(totalSetoran)}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {kurangBayar > 0 ? (
                           <span className="font-bold text-red-600 tabular-nums">
-                            Kurang {formatRupiah(opRow.kurangBayar)}
+                            Kurang {formatRupiah(kurangBayar)}
                           </span>
-                        ) : opRow.lebihBayar > 0 ? (
-                          <span className="text-sky-700 font-bold tabular-nums">
-                            Titipan {formatRupiah(opRow.lebihBayar)}
+                        ) : lebihBayar > 0 ? (
+                          <span className="inline-flex px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold tabular-nums">
+                            Titipan {formatRupiah(lebihBayar)}
                           </span>
                         ) : (
-                          <span className="text-emerald-700 font-bold">Lunas</span>
+                          <span className="inline-flex px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">
+                            Lunas
+                          </span>
                         )}
                       </td>
+                      {canModify && (
+                        <td
+                          className="py-3 px-4 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenQuickPay({
+                                vendorId: vendor.id,
+                                peroranganId: '',
+                                nominal: kurangBayar > 0 ? kurangBayar : '',
+                                jenis: 'Cicilan',
+                                keterangan: `Setoran langsung vendor ${vendor.kode}`,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
+                          >
+                            Catat Bayar
+                          </button>
+                        </td>
+                      )}
                     </tr>
-                  ))}
-                </React.Fragment>
+
+                    {isExpanded &&
+                      operators.map((opRow) => {
+                        const opKey = `${vendor.id}-${opRow.op.id || 'umum'}`;
+                        const hasParticipants = opRow.participantsWithPay.length > 0;
+                        const isOpExpanded = Boolean(expandedOperators[opKey]);
+
+                        return (
+                          <React.Fragment key={opKey}>
+                            <tr
+                              onClick={() => hasParticipants && toggleOperatorExpand(opKey)}
+                              className={`bg-white hover:bg-slate-50 text-xs ${hasParticipants ? 'cursor-pointer' : ''}`}
+                            >
+                              <td className="py-2.5 pl-9 pr-4 text-slate-700">
+                                <div className="flex items-start gap-1.5">
+                                  {hasParticipants ? (
+                                    <span className="mt-0.5 text-slate-400 shrink-0">
+                                      {isOpExpanded ? (
+                                        <ChevronDown className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <ChevronRight className="w-3.5 h-3.5" />
+                                      )}
+                                    </span>
+                                  ) : (
+                                    <span className="w-3.5 shrink-0" />
+                                  )}
+                                  <div>
+                                    <div>
+                                      <span className="font-semibold text-slate-900">
+                                        {opRow.op.id ? `Operator: ${opRow.op.nama}` : opRow.op.nama}
+                                      </span>
+                                      {opRow.op.telepon && opRow.op.telepon !== '-' && (
+                                        <span className="text-slate-400 ml-1.5">({opRow.op.telepon})</span>
+                                      )}
+                                    </div>
+                                    {hasParticipants && (
+                                      <div className="text-[11px] mt-0.5">
+                                        {opRow.unpaidCount > 0 ? (
+                                          <span className="text-red-600 font-semibold">
+                                            {opRow.unpaidCount} belum lunas
+                                          </span>
+                                        ) : (
+                                          <span className="text-emerald-700 font-semibold">Semua lunas</span>
+                                        )}
+                                        <span className="text-brand-700 ml-1.5">
+                                          ({isOpExpanded ? 'tutup daftar SIM' : 'klik lihat pembuat SIM'})
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-4 text-right tabular-nums text-slate-600">
+                                {opRow.totalPeserta}
+                              </td>
+                              <td className="py-2.5 px-4 text-right tabular-nums text-slate-700">
+                                {formatRupiah(opRow.totalTagihan)}
+                              </td>
+                              <td className="py-2.5 px-4 text-right font-semibold text-emerald-700 tabular-nums">
+                                {formatRupiah(opRow.totalSetoran)}
+                              </td>
+                              <td className="py-2.5 px-4 text-right">
+                                {opRow.kurangBayar > 0 ? (
+                                  <span className="font-bold text-red-600 tabular-nums">
+                                    Kurang {formatRupiah(opRow.kurangBayar)}
+                                  </span>
+                                ) : opRow.lebihBayar > 0 ? (
+                                  <span className="text-sky-700 font-bold tabular-nums">
+                                    Titipan {formatRupiah(opRow.lebihBayar)}
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-700 font-bold">Lunas</span>
+                                )}
+                              </td>
+                              {canModify && (
+                                <td
+                                  className="py-2.5 px-4 text-right whitespace-nowrap"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenQuickPay({
+                                        vendorId: vendor.id,
+                                        peroranganId: opRow.op.id || '',
+                                        nominal: opRow.kurangBayar > 0 ? opRow.kurangBayar : '',
+                                        jenis: 'Cicilan',
+                                        keterangan: opRow.op.id
+                                          ? `Setoran operator ${opRow.op.nama} (${vendor.kode})`
+                                          : `Setoran langsung vendor ${vendor.kode}`,
+                                      })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg border border-brand-200 bg-brand-50 hover:bg-brand-100 text-brand-700 text-[11px] font-bold"
+                                  >
+                                    Catat Bayar
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+
+                            {/* Level 3: Pembuat SIM / Peserta */}
+                            {isOpExpanded &&
+                              opRow.participantsWithPay.map((p) => (
+                                <tr key={p.id} className="bg-slate-50/70 text-[11px]">
+                                  <td className="py-2 pl-16 pr-4">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span className="text-slate-400">•</span>
+                                      <span className="font-bold text-slate-900">{p.nama}</span>
+                                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 font-semibold">
+                                        {p.jenisSim}
+                                      </span>
+                                      <span className="text-slate-400">{p.noList || p.noReg}</span>
+                                    </div>
+                                  </td>
+                                  <td className="py-2 px-4 text-right text-slate-400">1</td>
+                                  <td className="py-2 px-4 text-right tabular-nums text-slate-700">
+                                    {formatRupiah(p.payInfo.tarif)}
+                                  </td>
+                                  <td className="py-2 px-4 text-right tabular-nums text-emerald-700 font-semibold">
+                                    {formatRupiah(p.payInfo.paid)}
+                                  </td>
+                                  <td className="py-2 px-4 text-right">
+                                    {p.payInfo.sisa > 0 ? (
+                                      <span
+                                        className={`inline-flex px-2 py-0.5 rounded-full border font-bold tabular-nums ${pesertaBadgeClass(
+                                          p.payInfo.status
+                                        )}`}
+                                      >
+                                        {p.payInfo.status} · Sisa {formatRupiah(p.payInfo.sisa)}
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 font-bold">
+                                        Lunas
+                                      </span>
+                                    )}
+                                  </td>
+                                  {canModify && (
+                                    <td className="py-2 px-4 text-right whitespace-nowrap">
+                                      {p.payInfo.sisa > 0 ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenQuickPay({
+                                              vendorId: p.vendorId,
+                                              peroranganId: p.peroranganId || '',
+                                              pesertaId: p.id,
+                                              nominal: p.payInfo.sisa,
+                                              jenis: 'Pelunasan',
+                                              keterangan: `Pembayaran SIM ${p.nama} (${p.jenisSim})`,
+                                            })
+                                          }
+                                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                                        >
+                                          Catat Bayar
+                                        </button>
+                                      ) : (
+                                        <span className="text-[11px] text-emerald-700 font-semibold">✓ Lunas</span>
+                                      )}
+                                    </td>
+                                  )}
+                                </tr>
+                              ))}
+                          </React.Fragment>
+                        );
+                      })}
+                  </React.Fragment>
                 );
               })}
             </tbody>

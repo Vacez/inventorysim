@@ -797,7 +797,8 @@ export function PanduanView({ currentUser, onNavigate }) {
           {[
             ['Dashboard', 'dashboard'],
             ['Data Peserta', 'peserta'],
-            ['Pembayaran & Piutang', 'pembayaran'],
+            ['Pembayaran', 'riwayat_pembayaran'],
+            ['Piutang & Tagihan', 'pembayaran'],
             ['Laporan Keuangan', 'laporan_keuangan'],
           ].map(([label, target]) => (
             <button

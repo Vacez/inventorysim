@@ -399,28 +399,16 @@ export default function PesertaView({
     e.preventDefault();
     if (!form.nama.trim() || duplicateCheck.isBlocked) return;
     const tarifNum = Number(form.tarif) || 0;
-    const basePaid = Number(form.jumlahBayar) || 0;
-    const addCicil = Number(form.cicilanTambah) || 0;
-    const computedPaid =
-      form.statusBayar === 'Lunas'
-        ? tarifNum
-        : form.statusBayar === 'Belum Bayar'
-        ? 0
-        : editingId
-        ? basePaid + addCicil
-        : basePaid;
-    const resolvedBayarStatus =
-      form.statusBayar === 'DP' && tarifNum > 0 && computedPaid >= tarifNum
-        ? 'Lunas'
-        : form.statusBayar;
+    const existing = editingId ? participants.find((p) => p.id === editingId) : null;
     const { cicilanTambah: _ignored, ...restForm } = form;
     const payload = {
       ...restForm,
       noList: String(form.noList || '').trim(),
       nama: form.nama.trim().replace(/\s+/g, ' '),
       tarif: tarifNum,
-      statusBayar: resolvedBayarStatus,
-      jumlahBayar: computedPaid,
+      // Status bayar & nominal hanya dikelola dari menu Piutang & Tagihan
+      statusBayar: existing ? existing.statusBayar || 'Belum Bayar' : 'Belum Bayar',
+      jumlahBayar: existing ? Math.max(0, Number(existing.jumlahBayar) || 0) : 0,
     };
     if (editingId) {
       onUpdateParticipant(editingId, payload);
@@ -819,16 +807,6 @@ export default function PesertaView({
                 className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-semibold"
               >
                 Kartu Dicetak
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onBulkUpdateParticipants(selectedIds, { statusBayar: 'Lunas' });
-                  setSelectedIds([]);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-semibold"
-              >
-                Tandai Lunas
               </button>
               {canDelete && (
                 <button
@@ -1488,71 +1466,21 @@ export default function PesertaView({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Status Bayar</label>
-                  <select
-                    value={form.statusBayar}
-                    onChange={(e) => setForm({ ...form, statusBayar: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs bg-white"
-                  >
-                    <option value="Belum Bayar">Belum Bayar</option>
-                    <option value="DP">DP / Cicil</option>
-                    <option value="Lunas">Lunas</option>
-                  </select>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700">
+                    {editingId ? form.statusBayar || 'Belum Bayar' : 'Belum Bayar'}
+                  </div>
                 </div>
               </div>
 
-              {form.statusBayar === 'DP' && (
-                <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 space-y-2 text-xs">
-                  {editingId ? (
-                    <>
-                      <div className="flex justify-between text-slate-700 tabular-nums">
-                        <span>Sudah Masuk Sebelumnya:</span>
-                        <strong>{formatRupiah(Number(form.jumlahBayar) || 0)}</strong>
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          + Tambah Cicilan Sekarang (Rp)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1000"
-                          value={form.cicilanTambah || ''}
-                          onChange={(e) => setForm({ ...form, cicilanTambah: e.target.value })}
-                          placeholder="Misal: 500000"
-                          className="w-full rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold tabular-nums"
-                        />
-                      </div>
-                      <div className="flex justify-between text-slate-800 font-bold tabular-nums pt-1 border-t border-amber-200">
-                        <span>Sisa Setelah Ditambah:</span>
-                        <span className="text-red-600">
-                          {formatRupiah(
-                            Math.max(
-                              0,
-                              (Number(form.tarif) || 0) -
-                                ((Number(form.jumlahBayar) || 0) + (Number(form.cicilanTambah) || 0))
-                            )
-                          )}
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Nominal DP / Cicilan Awal (Rp)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1000"
-                        value={form.jumlahBayar}
-                        onChange={(e) => setForm({ ...form, jumlahBayar: e.target.value })}
-                        placeholder="Misal: 1000000"
-                        className="w-full rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold tabular-nums"
-                      />
-                    </div>
-                  )}
-                </div>
-              )}
+              <div className="rounded-xl bg-blue-50/70 border border-blue-200 px-3 py-2 text-[11px] text-slate-700">
+                Pencatatan pembayaran &amp; cicilan dilakukan terpusat di menu{' '}
+                <strong className="text-brand-700">Piutang &amp; Tagihan</strong> agar kas dan status bayar selalu sinkron.
+                {editingId && (
+                  <span className="ml-1 tabular-nums">
+                    (Terbayar saat ini: <strong>{formatRupiah(Number(form.jumlahBayar) || 0)}</strong>)
+                  </span>
+                )}
+              </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Catatan</label>
