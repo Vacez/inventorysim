@@ -3,6 +3,7 @@ import { addDaysISO, getTodayISO } from '../utils/formatters';
 export const ROLES = {
   SUPER_ADMIN: 'super_admin',
   ADMIN_INPUT: 'admin_input',
+  OPERATOR: 'operator',
   VENDOR: 'vendor',
   PEGAWAI: 'pegawai',
 };
@@ -19,6 +20,12 @@ export const ROLE_META = {
     shortLabel: 'Admin Input',
     badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
     description: 'Akses penuh keuangan, vendor, peserta, pengeluaran, absensi, dan laporan.',
+  },
+  [ROLES.OPERATOR]: {
+    label: 'Operator (Operasional)',
+    shortLabel: 'Operator',
+    badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
+    description: 'Kelola peserta SIM, subvendor, pembayaran, piutang, pengeluaran, absensi, dan laporan.',
   },
   [ROLES.VENDOR]: {
     label: 'Vendor / Agen',
@@ -53,6 +60,17 @@ export const DUMMY_USERS = [
     nama: 'Siti Rahmawati',
     jabatan: 'Admin Input User & Status SIM',
     role: ROLES.ADMIN_INPUT,
+    vendorId: null,
+    cabangId: 'CBG-BKS',
+    status: 'aktif',
+  },
+  {
+    id: 'usr-op-1',
+    username: 'operator',
+    password: '123',
+    nama: 'Rudi Hartono',
+    jabatan: 'Operator Lapangan',
+    role: ROLES.OPERATOR,
     vendorId: null,
     cabangId: 'CBG-BKS',
     status: 'aktif',

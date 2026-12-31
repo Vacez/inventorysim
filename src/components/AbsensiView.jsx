@@ -62,7 +62,9 @@ export default function AbsensiView({
   const [pegawaiError, setPegawaiError] = useState('');
 
   const isAdmin =
-    currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
+    currentUser.role === ROLES.SUPER_ADMIN ||
+    currentUser.role === ROLES.ADMIN_INPUT ||
+    currentUser.role === ROLES.OPERATOR;
 
   const employees = useMemo(
     () =>

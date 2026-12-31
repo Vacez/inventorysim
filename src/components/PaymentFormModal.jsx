@@ -164,7 +164,7 @@ export default function PaymentFormModal({
 
   const getOperatorLabel = (orgId) => {
     if (!orgId) return 'Umum Vendor';
-    return peroranganList.find((o) => o.id === orgId)?.nama || 'Operator';
+    return peroranganList.find((o) => o.id === orgId)?.nama || 'Subvendor';
   };
 
   const scopeLabel = selectedPeserta
@@ -265,7 +265,7 @@ export default function PaymentFormModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Pilih Operator <span className="text-slate-400 font-normal">(Opsional)</span>
+                Pilih Subvendor <span className="text-slate-400 font-normal">(Opsional)</span>
               </label>
               <select
                 value={form.peroranganId}
@@ -291,7 +291,7 @@ export default function PaymentFormModal({
           {/* Optional Specific Pembuat SIM / Peserta Selector */}
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Pembuat SIM / Peserta <span className="text-slate-400 font-normal">(Opsional — kosongkan untuk bayar vendor/operator langsung)</span>
+              Pembuat SIM / Peserta <span className="text-slate-400 font-normal">(Opsional — kosongkan untuk bayar vendor/subvendor langsung)</span>
             </label>
             <select
               value={form.pesertaId}
@@ -317,7 +317,7 @@ export default function PaymentFormModal({
               className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
             >
               <option value="">
-                — {selectedOperator ? `Gabungan Operator ${selectedOperator.nama}` : 'Bayar Vendor Langsung (Semua Peserta)'} —
+                — {selectedOperator ? `Gabungan Subvendor ${selectedOperator.nama}` : 'Bayar Vendor Langsung (Semua Peserta)'} —
               </option>
               {selectableParticipants.map((p) => {
                 const sisa = Math.max(0, (Number(p.tarif) || 0) - (Number(p.jumlahBayar) || 0));
@@ -338,7 +338,7 @@ export default function PaymentFormModal({
                 {selectedPeserta
                   ? `Tagihan Pembuat SIM: ${selectedPeserta.nama} (${selectedPeserta.jenisSim})`
                   : selectedOperator
-                  ? `Tagihan Operator: ${selectedOperator.nama}`
+                  ? `Tagihan Subvendor: ${selectedOperator.nama}`
                   : `Tagihan Langsung Vendor (${form.vendorId})`}
               </span>
               {(selectedPeserta || selectedOperator) && (

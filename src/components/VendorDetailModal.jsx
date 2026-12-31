@@ -31,7 +31,7 @@ export default function VendorDetailModal({
 
   const getOperatorName = (orgId) => {
     if (!orgId) return 'Umum / Langsung Vendor';
-    return peroranganList.find((o) => o.id === orgId)?.nama || 'Operator';
+    return peroranganList.find((o) => o.id === orgId)?.nama || 'Subvendor';
   };
 
   const operatorSummaries = vOperators.map((op) => ({
@@ -48,7 +48,7 @@ export default function VendorDetailModal({
               Detail Vendor: {vendor.kode} — {vendor.nama}
             </h3>
             <p className="text-xs text-slate-500">
-              PIC: {vendor.pic} · WA: {vendor.telepon} · {vendor.kota} · {vOperators.length} Operator
+              PIC: {vendor.pic} · WA: {vendor.telepon} · {vendor.kota} · {vOperators.length} Subvendor
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100">
@@ -88,17 +88,17 @@ export default function VendorDetailModal({
             </div>
           </div>
 
-          {/* Rincian Piutang per Operator */}
+          {/* Rincian Piutang per Subvendor */}
           {operatorSummaries.length > 0 && (
             <div>
               <h4 className="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2 flex items-center gap-1.5">
-                <UserCheck className="w-3.5 h-3.5 text-brand-600" /> Rincian Piutang per Operator ({operatorSummaries.length})
+                <UserCheck className="w-3.5 h-3.5 text-brand-600" /> Rincian Piutang per Subvendor ({operatorSummaries.length})
               </h4>
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase text-slate-500">
-                      <th className="py-2.5 px-3">Nama Operator</th>
+                      <th className="py-2.5 px-3">Nama Subvendor</th>
                       <th className="py-2.5 px-3 text-right">Peserta</th>
                       <th className="py-2.5 px-3 text-right">Tagihan</th>
                       <th className="py-2.5 px-3 text-right">Sudah Setor</th>
@@ -169,7 +169,7 @@ export default function VendorDetailModal({
                     <div>
                       <span className="font-bold text-slate-900">{p.nama}</span> ({p.jenisSim})
                       <div className="text-slate-400">
-                        {p.noReg} · Operator: <strong className="text-slate-600">{getOperatorName(p.peroranganId)}</strong> · {st}
+                        {p.noReg} · Subvendor: <strong className="text-slate-600">{getOperatorName(p.peroranganId)}</strong> · {st}
                       </div>
                     </div>
                     <span className="font-bold tabular-nums">{formatRupiah(p.tarif)}</span>
@@ -189,7 +189,7 @@ export default function VendorDetailModal({
                   <div>
                     <span className="font-bold text-slate-900">{pay.noPembayaran}</span> · {pay.jenis}
                     <div className="text-slate-400">
-                      Operator: <strong className="text-slate-600">{getOperatorName(pay.peroranganId)}</strong> ·{' '}
+                      Subvendor: <strong className="text-slate-600">{getOperatorName(pay.peroranganId)}</strong> ·{' '}
                       {formatTanggalPendek(pay.tanggal)} · {pay.metode}
                     </div>
                   </div>

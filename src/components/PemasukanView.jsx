@@ -18,7 +18,10 @@ export default function PemasukanView({
   const [tglSampai, setTglSampai] = useState('');
   const [show11Cols, setShow11Cols] = useState(false); // Ramah gaptek default: ringkas, bisa buka 11 komponen kapan saja!
 
-  const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
+  const canModify =
+    currentUser.role === ROLES.SUPER_ADMIN ||
+    currentUser.role === ROLES.ADMIN_INPUT ||
+    currentUser.role === ROLES.OPERATOR;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

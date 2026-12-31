@@ -24,7 +24,10 @@ export default function PengeluaranView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
 
-  const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
+  const canModify =
+    currentUser.role === ROLES.SUPER_ADMIN ||
+    currentUser.role === ROLES.ADMIN_INPUT ||
+    currentUser.role === ROLES.OPERATOR;
   const canDelete = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
 
   const [form, setForm] = useState({

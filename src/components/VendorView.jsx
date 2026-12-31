@@ -88,7 +88,7 @@ export default function VendorView({
   });
   const [vendorError, setVendorError] = useState('');
 
-  // Operator Modal State
+  // Subvendor Modal State
   const [orgModalOpen, setOrgModalOpen] = useState(false);
   const [editingOrg, setEditingOrg] = useState(null);
   const [orgForm, setOrgForm] = useState({
@@ -178,7 +178,7 @@ export default function VendorView({
       });
   }, [activeVendor, peroranganList, participants, peroranganSearch]);
 
-  // Participants directly under activeVendor with no operator assigned
+  // Participants directly under activeVendor with no subvendor assigned
   const directParticipants = useMemo(() => {
     if (!activeVendor) return [];
     const validIds = new Set(
@@ -254,7 +254,7 @@ export default function VendorView({
     setVendorModalOpen(false);
   };
 
-  // Operator Modal Handlers
+  // Subvendor Modal Handlers
   const openAddOrgModal = (vendorId) => {
     setEditingOrg(null);
     setOrgForm({
@@ -319,7 +319,7 @@ export default function VendorView({
         <div className="rounded-2xl bg-white border border-slate-200 p-4">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wide">
-              Total Operator
+              Total Subvendor
             </span>
             <UserCheck className="w-4 h-4 text-emerald-600" />
           </div>
@@ -327,7 +327,7 @@ export default function VendorView({
             {topStats.totalPerorangan}
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            Operator terdaftar di seluruh vendor
+            Subvendor terdaftar di seluruh vendor
           </p>
         </div>
 
@@ -345,7 +345,7 @@ export default function VendorView({
         </div>
       </section>
 
-      {/* Master-Detail Vendor & Operator */}
+      {/* Master-Detail Vendor & Subvendor */}
       <section className="grid lg:grid-cols-12 gap-5 items-start">
         {/* Left: Vendor List */}
         <div className="lg:col-span-5 rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
@@ -353,7 +353,7 @@ export default function VendorView({
             <div>
               <h2 className="text-sm font-bold text-slate-900">Daftar Kode &amp; Vendor</h2>
               <p className="text-xs text-slate-500">
-                Pilih vendor untuk melihat daftar operator dan jenis layanan
+                Pilih vendor untuk melihat daftar subvendor dan jenis layanan
               </p>
             </div>
             {canManage && (
@@ -453,7 +453,7 @@ export default function VendorView({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold">
-                          {orgCount} Operator
+                          {orgCount} Subvendor
                         </span>
                         <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 font-semibold">
                           {pesertaCount} Orang
@@ -468,11 +468,11 @@ export default function VendorView({
           </div>
         </div>
 
-        {/* Right: Active Vendor Profile + Operator List */}
+        {/* Right: Active Vendor Profile + Subvendor List */}
         <div className="lg:col-span-7 space-y-4">
           {!activeVendor ? (
             <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center text-sm text-slate-500">
-              Pilih atau tambahkan vendor terlebih dahulu untuk melihat daftar operator.
+              Pilih atau tambahkan vendor terlebih dahulu untuk melihat daftar subvendor.
             </div>
           ) : (
             <>
@@ -555,15 +555,15 @@ export default function VendorView({
                 )}
               </div>
 
-              {/* Daftar Operator di Dalam Vendor Ini */}
+              {/* Daftar Subvendor di Dalam Vendor Ini */}
               <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      Daftar Operator di Vendor {activeVendor.kode}
+                      Daftar Subvendor di Vendor {activeVendor.kode}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Menampilkan seluruh operator yang terdaftar beserta jumlah peserta SIM yang dibawa.
+                      Menampilkan seluruh subvendor yang terdaftar beserta jumlah peserta SIM yang dibawa.
                     </p>
                   </div>
                   {canManage && (
@@ -573,7 +573,7 @@ export default function VendorView({
                       className="min-h-[38px] px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0"
                     >
                       <Plus className="w-4 h-4" />
-                      <span>Tambah Operator</span>
+                      <span>Tambah Subvendor</span>
                     </button>
                   )}
                 </div>
@@ -584,7 +584,7 @@ export default function VendorView({
                     type="text"
                     value={peroranganSearch}
                     onChange={(e) => setPeroranganSearch(e.target.value)}
-                    placeholder="Cari nama operator atau wilayah..."
+                    placeholder="Cari nama subvendor atau wilayah..."
                     className="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-xs sm:text-sm focus:border-brand-600 focus:outline-none"
                   />
                 </div>
@@ -592,8 +592,8 @@ export default function VendorView({
                 <div className="space-y-3">
                   {activeVendorPerorangan.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs sm:text-sm text-slate-500">
-                      Belum ada data operator di vendor ini.
-                      {canManage && ' Klik "Tambah Operator" untuk menambahkan operator baru.'}
+                      Belum ada data subvendor di vendor ini.
+                      {canManage && ' Klik "Tambah Subvendor" untuk menambahkan subvendor baru.'}
                     </div>
                   ) : (
                     activeVendorPerorangan.map((org) => {
@@ -676,7 +676,7 @@ export default function VendorView({
                                   <button
                                     type="button"
                                     onClick={() => openEditOrgModal(org)}
-                                    title="Edit operator"
+                                    title="Edit subvendor"
                                     className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
@@ -689,13 +689,13 @@ export default function VendorView({
                                     onClick={() => {
                                       if (
                                         window.confirm(
-                                          `Hapus operator "${org.nama}"? Peserta yang terhubung akan menjadi "Langsung via Vendor".`
+                                          `Hapus subvendor "${org.nama}"? Peserta yang terhubung akan menjadi "Langsung via Vendor".`
                                         )
                                       ) {
                                         onDeletePerorangan(org.id);
                                       }
                                     }}
-                                    title="Hapus operator"
+                                    title="Hapus subvendor"
                                     className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -772,10 +772,10 @@ export default function VendorView({
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-between gap-2">
                       <div>
                         <span className="text-xs font-bold text-slate-800">
-                          Peserta Langsung Vendor (Tanpa Operator)
+                          Peserta Langsung Vendor (Tanpa Subvendor)
                         </span>
                         <p className="text-[11px] text-slate-500">
-                          {directParticipants.length} orang mendaftar langsung lewat vendor tanpa operator.
+                          {directParticipants.length} orang mendaftar langsung lewat vendor tanpa subvendor.
                         </p>
                       </div>
                       <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-700 tabular-nums">
@@ -924,13 +924,13 @@ export default function VendorView({
         </div>
       )}
 
-      {/* Modal Tambah / Edit Operator */}
+      {/* Modal Tambah / Edit Subvendor */}
       {orgModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">
-                {editingOrg ? `Edit Operator (${editingOrg.nama})` : 'Tambah Operator di Vendor'}
+                {editingOrg ? `Edit Subvendor (${editingOrg.nama})` : 'Tambah Subvendor di Vendor'}
               </h3>
               <button
                 type="button"
@@ -958,7 +958,7 @@ export default function VendorView({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Nama Operator (Pembawa Orang) <span className="text-red-500">*</span>
+                  Nama Subvendor (Pembawa Orang) <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -1019,7 +1019,7 @@ export default function VendorView({
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"
                 >
-                  {editingOrg ? 'Simpan Perubahan' : 'Simpan Operator'}
+                  {editingOrg ? 'Simpan Perubahan' : 'Simpan Subvendor'}
                 </button>
               </div>
             </form>

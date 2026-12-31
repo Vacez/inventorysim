@@ -69,7 +69,7 @@ export default function KwitansiModal({
               </span>
             </div>
             <div className="flex justify-between gap-4">
-              <span className="text-slate-500">Operator</span>
+              <span className="text-slate-500">Subvendor</span>
               <span className="font-bold text-brand-700 text-right">
                 {operator ? `${operator.nama}${operator.telepon && operator.telepon !== '-' ? ` (${operator.telepon})` : ''}` : 'Umum / Langsung Vendor'}
               </span>
@@ -107,7 +107,7 @@ export default function KwitansiModal({
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-600 space-y-1.5">
             {operator && statusOperatorText && (
               <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200/80">
-                <span>Posisi Tagihan Operator ({operator.nama}):</span>
+                <span>Posisi Tagihan Subvendor ({operator.nama}):</span>
                 <strong className="text-slate-900 tabular-nums">{statusOperatorText}</strong>
               </div>
             )}

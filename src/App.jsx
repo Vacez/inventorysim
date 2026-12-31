@@ -181,10 +181,44 @@ export default function App() {
 
   // CRUD Participants
   const handleAddParticipant = (payload) => {
-    const newItem = { ...payload, id: `p-${Date.now()}`, noReg: generateRegCode(participants) };
+    const newId = `p-${Date.now()}`;
+    const tarifNum = Number(payload.tarif) || 0;
+    const isDirectLunas = payload.statusBayar === 'Lunas' && tarifNum > 0;
+    const newItem = {
+      ...payload,
+      id: newId,
+      noReg: generateRegCode(participants),
+      tarif: tarifNum,
+      statusBayar: isDirectLunas ? 'Lunas' : 'Belum Bayar',
+      jumlahBayar: isDirectLunas ? tarifNum : 0,
+    };
     setParticipants((prev) => [newItem, ...prev]);
+
+    if (isDirectLunas) {
+      const noPembayaran = generatePaymentCode(payments);
+      const newPay = {
+        id: `pay-${Date.now() + 1}`,
+        noPembayaran,
+        vendorId: newItem.vendorId,
+        peroranganId: newItem.peroranganId || '',
+        pesertaId: newId,
+        tanggal: newItem.tanggalDaftar || getTodayISO(),
+        jenis: 'Pelunasan',
+        metode: 'Tunai',
+        nominal: tarifNum,
+        keterangan: `Pelunasan langsung saat registrasi ${newItem.nama} (${newItem.jenisSim})`,
+        dicatatOleh: currentUser?.nama || 'Admin',
+      };
+      setPayments((prev) => [newPay, ...prev]);
+      addLog('PEMBAYARAN', `Pelunasan langsung ${noPembayaran} (${newItem.nama}) Rp ${tarifNum}`);
+    }
+
     addLog('PESERTA_SIM', `Input peserta ${newItem.nama} (${newItem.jenisSim} · ${newItem.vendorId})`);
-    showToast(`Peserta ${newItem.nama} (${newItem.jenisSim}) berhasil ditambahkan.`);
+    showToast(
+      `Peserta ${newItem.nama} (${newItem.jenisSim}) berhasil ditambahkan${
+        isDirectLunas ? ' (Lunas)' : ''
+      }.`
+    );
   };
 
   const handleUpdateParticipant = (id, payload) => {
@@ -412,18 +446,18 @@ export default function App() {
   const handleAddPerorangan = (payload) => {
     const newOrg = { id: `org-${Date.now()}`, ...payload };
     setPeroranganList((prev) => [...prev, newOrg]);
-    addLog('OPERATOR', `Menambah operator ${newOrg.nama} (${newOrg.vendorId})`);
-    showToast(`Operator "${newOrg.nama}" ditambahkan.`);
+    addLog('SUBVENDOR', `Menambah subvendor ${newOrg.nama} (${newOrg.vendorId})`);
+    showToast(`Subvendor "${newOrg.nama}" ditambahkan.`);
     return newOrg;
   };
   const handleUpdatePerorangan = (id, payload) => {
     setPeroranganList((prev) => prev.map((o) => (o.id === id ? { ...o, ...payload } : o)));
-    showToast(`Data operator "${payload.nama}" diperbarui.`);
+    showToast(`Data subvendor "${payload.nama}" diperbarui.`);
   };
   const handleDeletePerorangan = (id) => {
     setPeroranganList((prev) => prev.filter((o) => o.id !== id));
     setParticipants((prev) => prev.map((p) => (p.peroranganId === id ? { ...p, peroranganId: '' } : p)));
-    showToast('Operator dihapus.');
+    showToast('Subvendor dihapus.');
   };
 
   const handleClockIn = (record) => {

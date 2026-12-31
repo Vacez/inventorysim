@@ -64,6 +64,7 @@ export default function PesertaView({
   const [modalOpen, setModalOpen] = useState(Boolean(initialFilters.openAdd));
   const [editingId, setEditingId] = useState(null);
   const [printMode, setPrintMode] = useState(null); // null | 'kedalam' | 'internal' | 'vendor'
+  const [exportScope, setExportScope] = useState('ALL'); // 'ALL' | 'PER_VENDOR'
   const [quickVendorOpen, setQuickVendorOpen] = useState(false);
   const [quickVendorForm, setQuickVendorForm] = useState({
     kode: '',
@@ -76,7 +77,10 @@ export default function PesertaView({
   const [inlineOrgName, setInlineOrgName] = useState('');
   const [inlineOrgPhone, setInlineOrgPhone] = useState('');
 
-  const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
+  const canModify =
+    currentUser.role === ROLES.SUPER_ADMIN ||
+    currentUser.role === ROLES.ADMIN_INPUT ||
+    currentUser.role === ROLES.OPERATOR;
   const canDelete = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
   const isVendorLocked = currentUser.role === ROLES.VENDOR;
 
@@ -266,19 +270,25 @@ export default function PesertaView({
     [filteredList]
   );
 
-  // Real-time Anti-Duplicate Guard: Nama + Golongan SIM sama dilarang & tampilkan data yang sudah ada!
+  // Real-time Anti-Duplicate Guard: hanya blokir jika Nama + Golongan SIM + Tanggal Lahir SAMA
   const duplicateCheck = useMemo(() => {
     const norm = normalizeName(form.nama);
-    if (!norm) return { isBlocked: false, sameNameDiffSim: [] };
+    if (!norm) return { isBlocked: false, sameNameDiffDob: null, sameNameDiffSim: [] };
 
-    const exactDuplicate = participants.find(
+    const normDob = String(form.tanggalLahir || '').trim();
+    const sameNameAndSim = participants.filter(
       (p) => p.id !== editingId && normalizeName(p.nama) === norm && p.jenisSim === form.jenisSim
     );
+
+    const exactDuplicate = sameNameAndSim.find(
+      (p) => String(p.tanggalLahir || '').trim() === normDob
+    );
+    const sameNameDiffDob = !exactDuplicate && sameNameAndSim.length > 0 ? sameNameAndSim[0] : null;
     const sameNameDiffSim = participants.filter(
       (p) => p.id !== editingId && normalizeName(p.nama) === norm && p.jenisSim !== form.jenisSim
     );
-    return { isBlocked: Boolean(exactDuplicate), exactDuplicate, sameNameDiffSim };
-  }, [form.nama, form.jenisSim, participants, editingId]);
+    return { isBlocked: Boolean(exactDuplicate), exactDuplicate, sameNameDiffDob, sameNameDiffSim };
+  }, [form.nama, form.jenisSim, form.tanggalLahir, participants, editingId]);
 
   const applyVendorSelection = (vendorId, prevForm) => {
     const ven = vendors.find((v) => v.id === vendorId);
@@ -405,10 +415,19 @@ export default function PesertaView({
       ...restForm,
       noList: String(form.noList || '').trim(),
       nama: form.nama.trim().replace(/\s+/g, ' '),
+      telepon: existing ? existing.telepon || '-' : '-',
       tarif: tarifNum,
-      // Status bayar & nominal hanya dikelola dari menu Piutang & Tagihan
-      statusBayar: existing ? existing.statusBayar || 'Belum Bayar' : 'Belum Bayar',
-      jumlahBayar: existing ? Math.max(0, Number(existing.jumlahBayar) || 0) : 0,
+      // Saat tambah peserta baru, boleh langsung pilih Lunas (otomatis tercatat di Pembayaran)
+      statusBayar: existing
+        ? existing.statusBayar || 'Belum Bayar'
+        : form.statusBayar === 'Lunas'
+        ? 'Lunas'
+        : 'Belum Bayar',
+      jumlahBayar: existing
+        ? Math.max(0, Number(existing.jumlahBayar) || 0)
+        : form.statusBayar === 'Lunas'
+        ? tarifNum
+        : 0,
     };
     if (editingId) {
       onUpdateParticipant(editingId, payload);
@@ -432,6 +451,34 @@ export default function PesertaView({
     }
   };
 
+  const printVendorGroups = useMemo(() => {
+    if (exportScope !== 'PER_VENDOR') {
+      return [
+        {
+          key: 'ALL',
+          title: 'Keseluruhan Vendor',
+          pages: printPages,
+          totalCount: filteredList.length,
+        },
+      ];
+    }
+    const grouped = new Map();
+    for (const p of filteredList) {
+      const key = p.vendorId || 'TANPA_VENDOR';
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(p);
+    }
+    return Array.from(grouped.entries()).map(([vendorId, list]) => {
+      const v = vendors.find((ven) => ven.id === vendorId);
+      return {
+        key: vendorId,
+        title: v ? `${v.kode} — ${v.nama}` : vendorId,
+        pages: chunkArray(list, PAGE_SIZE),
+        totalCount: list.length,
+      };
+    });
+  }, [exportScope, filteredList, printPages, vendors]);
+
   const handleExportExcel = () => {
     const cTitle = (v) => ({ v, s: 1 });
     const cSub = (v) => ({ v, s: 2 });
@@ -441,12 +488,12 @@ export default function PesertaView({
     const cTotL = (v) => ({ v, s: 7 });
     const cTotRp = (v) => ({ v: Number(v) || 0, s: 8, t: 'n' });
 
-    const rows = [
-      [cTitle(`DATA PESERTA SIM — ${systemSettings?.namaPerusahaan || 'Gudang 70'}`)],
+    const buildSheetRows = (list, headingLabel) => [
+      [cTitle(`DATA PESERTA SIM — ${headingLabel}`)],
       [
         cSub(
           `Filter: ${tipeFilter === 'ALL' ? 'Harian & Kolektif' : tipeFilter} | Total: ${
-            filteredList.length
+            list.length
           } peserta | Tanggal Ekspor: ${formatTanggalPendek(getTodayISO())}`
         ),
       ],
@@ -458,9 +505,8 @@ export default function PesertaView({
         cHead('Tanggal Daftar'),
         cHead('Nama Peserta'),
         cHead('Tanggal Lahir'),
-        cHead('No. HP'),
         cHead('Vendor'),
-        cHead('Operator'),
+        cHead('Subvendor'),
         cHead('Program (Harian/Kolektif)'),
         cHead('Golongan SIM'),
         cHead('Tarif (Rp)'),
@@ -469,7 +515,7 @@ export default function PesertaView({
         cHead('Status Kartu'),
         cHead('Status Bayar'),
       ],
-      ...filteredList.map((p, idx) => {
+      ...list.map((p, idx) => {
         const v = vendors.find((ven) => ven.id === p.vendorId);
         const org = peroranganList.find((o) => o.id === p.peroranganId);
         const st = SIM_STATUS_OPTIONS.find((s) => s.value === p.statusSim)?.label || p.statusSim;
@@ -480,7 +526,6 @@ export default function PesertaView({
           cTxt(p.tanggalDaftar),
           cTxt(p.nama),
           cTxt(p.tanggalLahir || '-'),
-          cTxt(p.telepon || '-'),
           cTxt(v ? `${v.kode} — ${v.nama}` : p.vendorId),
           cTxt(org ? org.nama : 'Langsung via Vendor'),
           cTxt(p.tipeProses === 'Kolektif' ? 'Kolektif (Weekend)' : 'Harian (Weekday)'),
@@ -497,26 +542,47 @@ export default function PesertaView({
         cTotL(''),
         cTotL(''),
         cTotL(''),
-        cTotL(`${filteredList.length} Peserta`),
+        cTotL(`${list.length} Peserta`),
         cTotL(''),
         cTotL(''),
         cTotL(''),
         cTotL(''),
         cTotL(''),
-        cTotL(''),
-        cTotRp(totalTarifFiltered),
-        cTotRp(filteredList.reduce((s, p) => s + sumCostComponents(p.costs), 0)),
+        cTotRp(list.reduce((s, p) => s + (Number(p.tarif) || 0), 0)),
+        cTotRp(list.reduce((s, p) => s + sumCostComponents(p.costs), 0)),
         cTotL(''),
         cTotL(''),
         cTotL(''),
       ],
     ];
 
+    const colWidths = [6, 12, 12, 14, 24, 14, 22, 22, 20, 14, 16, 16, 16, 16, 14];
+
+    if (exportScope === 'PER_VENDOR') {
+      const grouped = new Map();
+      for (const p of filteredList) {
+        const key = p.vendorId || 'LAINNYA';
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(p);
+      }
+      const sheets = Array.from(grouped.entries()).map(([vendorId, list]) => {
+        const v = vendors.find((ven) => ven.id === vendorId);
+        const rawName = v ? `${v.kode} - ${v.nama}` : vendorId;
+        return {
+          name: rawName.replace(/[\\/?*[\]:]/g, '').slice(0, 31) || vendorId,
+          rows: buildSheetRows(list, rawName),
+          colWidths,
+        };
+      });
+      exportWorkbookXlsx(`data-peserta-per-vendor-${getTodayISO()}.xlsx`, sheets);
+      return;
+    }
+
     exportWorkbookXlsx(`data-peserta-${globalVendorId.toLowerCase()}-${getTodayISO()}.xlsx`, [
       {
         name: 'Data Peserta SIM',
-        rows,
-        colWidths: [6, 12, 12, 14, 24, 14, 15, 22, 22, 20, 14, 16, 16, 16, 16, 14],
+        rows: buildSheetRows(filteredList, systemSettings?.namaPerusahaan || 'Gudang 70'),
+        colWidths,
       },
     ]);
   };
@@ -629,12 +695,21 @@ export default function PesertaView({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari nama, no. list, no. reg, tgl lahir, operator, SIM..."
+              placeholder="Cari nama, no. list, no. reg, tgl lahir, subvendor, SIM..."
               className="w-full rounded-xl border border-slate-200 pl-10 pr-3.5 py-2 text-sm focus:border-brand-600 focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Mode Ekspor dan Cetak"
+              value={exportScope}
+              onChange={(e) => setExportScope(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800"
+            >
+              <option value="ALL">Cetak/Excel: Keseluruhan</option>
+              <option value="PER_VENDOR">Cetak/Excel: Per Vendor (Beda Tabel/Sheet)</option>
+            </select>
             <button
               type="button"
               onClick={handleExportExcel}
@@ -684,7 +759,7 @@ export default function PesertaView({
             onChange={(e) => setAnakVendorFilter(e.target.value)}
             className="rounded-xl border border-slate-200 px-2.5 py-2 text-xs bg-white"
           >
-            <option value="ALL">Semua Operator</option>
+            <option value="ALL">Semua Subvendor</option>
             <option value="DIRECT">Langsung via Vendor</option>
             {scopedAnakVendorFilterList.map((o) => (
               <option key={o.id} value={o.id}>
@@ -858,7 +933,7 @@ export default function PesertaView({
                 )}
                 <th className="py-3 px-3">No. List / Reg</th>
                 <th className="py-3 px-3">Peserta &amp; Tgl Lahir</th>
-                <th className="py-3 px-3">Vendor &amp; Operator</th>
+                <th className="py-3 px-3">Vendor &amp; Subvendor</th>
                 <th className="py-3 px-3">Program</th>
                 <th className="py-3 px-3">Golongan SIM</th>
                 <th className="py-3 px-3 text-right">Tarif</th>
@@ -910,7 +985,7 @@ export default function PesertaView({
                       <td className="py-3 px-3">
                         <div className="font-bold text-brand-700">{v?.kode || p.vendorId}</div>
                         <div className="text-[11px] text-slate-600">
-                          Operator:{' '}
+                          Subvendor:{' '}
                           <span className="font-semibold text-slate-800">
                             {org ? org.nama : 'Langsung'}
                           </span>
@@ -1025,7 +1100,7 @@ export default function PesertaView({
                     Lahir: {p.tanggalLahir ? formatTanggalPendek(p.tanggalLahir) : '-'} · {p.telepon || '-'}
                   </div>
                   <div className="text-xs text-slate-600 mt-0.5">
-                    {v ? `${v.kode} — ${v.nama}` : p.vendorId} · Operator:{' '}
+                    {v ? `${v.kode} — ${v.nama}` : p.vendorId} · Subvendor:{' '}
                     <strong>{org ? org.nama : 'Langsung'}</strong>
                   </div>
                 </div>
@@ -1156,26 +1231,14 @@ export default function PesertaView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Tanggal Lahir</label>
-                  <input
-                    type="date"
-                    value={form.tanggalLahir}
-                    onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">No. HP / WA</label>
-                  <input
-                    type="text"
-                    value={form.telepon}
-                    onChange={(e) => setForm({ ...form, telepon: e.target.value })}
-                    placeholder="0812..."
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Tanggal Lahir</label>
+                <input
+                  type="date"
+                  value={form.tanggalLahir}
+                  onChange={(e) => setForm({ ...form, tanggalLahir: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
+                />
               </div>
 
               <div>
@@ -1243,11 +1306,11 @@ export default function PesertaView({
                 )}
               </div>
 
-              {/* Operator Selection */}
+              {/* Subvendor Selection */}
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="block text-xs font-semibold text-slate-700">
-                    Operator (Pembawa)
+                    Subvendor (Pembawa)
                   </label>
                   {onAddPerorangan && (
                     <button
@@ -1255,7 +1318,7 @@ export default function PesertaView({
                       onClick={() => setInlineOrgOpen((v) => !v)}
                       className="text-[11px] font-bold text-brand-600 hover:underline"
                     >
-                      {inlineOrgOpen ? 'Batal' : '+ Tambah Operator'}
+                      {inlineOrgOpen ? 'Batal' : '+ Tambah Subvendor'}
                     </button>
                   )}
                 </div>
@@ -1266,7 +1329,7 @@ export default function PesertaView({
                       type="text"
                       value={inlineOrgName}
                       onChange={(e) => setInlineOrgName(e.target.value)}
-                      placeholder="Nama operator..."
+                      placeholder="Nama subvendor..."
                       className="sm:col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                     />
                     <input
@@ -1290,7 +1353,7 @@ export default function PesertaView({
                     onChange={(e) => setForm({ ...form, peroranganId: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
                   >
-                    <option value="">Langsung via Vendor (Tanpa Operator)</option>
+                    <option value="">Langsung via Vendor (Tanpa Subvendor)</option>
                     {modalVendorAnakList.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.nama} {o.wilayah && o.wilayah !== '-' ? `(${o.wilayah})` : ''}
@@ -1348,11 +1411,11 @@ export default function PesertaView({
                     <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                     <div>
                       <div className="font-extrabold">
-                        PERINGATAN: Data Sudah Ada — Tidak Bisa Menambah Data Duplikat!
+                        PERINGATAN: Data Duplikat — Nama, Golongan SIM &amp; Tanggal Lahir Sama!
                       </div>
                       <p className="text-red-800 mt-0.5">
-                        Nama dan Golongan SIM yang sama sudah terdaftar di sistem. Silakan gunakan Golongan SIM berbeda
-                        atau periksa data di bawah ini:
+                        Jika peserta adalah orang berbeda dengan nama sama, silakan isi{' '}
+                        <strong>Tanggal Lahir</strong> yang berbeda agar dapat disimpan.
                       </p>
                     </div>
                   </div>
@@ -1386,7 +1449,7 @@ export default function PesertaView({
                       </strong>
                     </div>
                     <div>
-                      <span className="text-slate-500">Operator:</span>{' '}
+                      <span className="text-slate-500">Subvendor:</span>{' '}
                       <strong>{dupAnak ? dupAnak.nama : 'Langsung'}</strong>
                     </div>
                     <div>
@@ -1466,19 +1529,38 @@ export default function PesertaView({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Status Bayar</label>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700">
-                    {editingId ? form.statusBayar || 'Belum Bayar' : 'Belum Bayar'}
-                  </div>
+                  {editingId ? (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700">
+                      {form.statusBayar || 'Belum Bayar'}
+                    </div>
+                  ) : (
+                    <select
+                      value={form.statusBayar}
+                      onChange={(e) => setForm({ ...form, statusBayar: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs bg-white font-semibold"
+                    >
+                      <option value="Belum Bayar">Belum Bayar</option>
+                      <option value="Lunas">Langsung Lunas</option>
+                    </select>
+                  )}
                 </div>
               </div>
 
               <div className="rounded-xl bg-blue-50/70 border border-blue-200 px-3 py-2 text-[11px] text-slate-700">
-                Pencatatan pembayaran &amp; cicilan dilakukan terpusat di menu{' '}
-                <strong className="text-brand-700">Piutang &amp; Tagihan</strong> agar kas dan status bayar selalu sinkron.
-                {editingId && (
-                  <span className="ml-1 tabular-nums">
-                    (Terbayar saat ini: <strong>{formatRupiah(Number(form.jumlahBayar) || 0)}</strong>)
-                  </span>
+                {editingId ? (
+                  <>
+                    Perubahan cicilan / pelunasan dikelola terpusat di menu{' '}
+                    <strong className="text-brand-700">Piutang &amp; Tagihan</strong>.
+                    <span className="ml-1 tabular-nums">
+                      (Terbayar saat ini: <strong>{formatRupiah(Number(form.jumlahBayar) || 0)}</strong>)
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    Pilih <strong>Langsung Lunas</strong> jika peserta sudah membayar penuh saat daftar (otomatis
+                    tercatat ke Pembayaran &amp; Kas Fisik), atau biarkan <strong>Belum Bayar</strong> untuk dicicil di{' '}
+                    <strong className="text-brand-700">Piutang &amp; Tagihan</strong>.
+                  </>
                 )}
               </div>
 
@@ -1513,18 +1595,33 @@ export default function PesertaView({
         </div>
       )}
 
-      {/* Printable PDF Modal — 40 Peserta per Kertas */}
+      {/* Printable PDF Modal — 40 Peserta per Kertas (Keseluruhan atau Per Vendor) */}
       {printMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] overflow-y-auto shadow-2xl">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50 no-print sticky top-0 z-10">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50 no-print sticky top-0 z-10">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
-                  Pratinjau Cetak Daftar Peserta ({printMode.toUpperCase()} — {printPages.length} Kertas, Maks{' '}
+                  Pratinjau Cetak Daftar Peserta ({printMode.toUpperCase()} —{' '}
+                  {exportScope === 'PER_VENDOR' ? `${printVendorGroups.length} Vendor` : `${printPages.length} Kertas`}, Maks{' '}
                   {PAGE_SIZE} Peserta/Kertas)
                 </h3>
+                {printMode === 'kedalam' && (
+                  <p className="text-[11px] text-slate-500">
+                    Mode KEDALAM hanya menampilkan No. List, Nama, dan Golongan SIM.
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Mode Print Vendor"
+                  value={exportScope}
+                  onChange={(e) => setExportScope(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                >
+                  <option value="ALL">Keseluruhan (1 Tabel)</option>
+                  <option value="PER_VENDOR">Per Vendor (Beda Tabel)</option>
+                </select>
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -1539,84 +1636,108 @@ export default function PesertaView({
             </div>
 
             <div id="printable-kwitansi" className="p-6 space-y-6 bg-white">
-              {printPages.map((pageRows, pageIdx) => (
-                <div
-                  key={pageIdx}
-                  className="space-y-3"
-                  style={pageIdx < printPages.length - 1 ? { pageBreakAfter: 'always' } : undefined}
-                >
-                  <div className="border-b border-slate-300 pb-2 flex justify-between items-start">
-                    <div>
-                      <h2 className="text-base font-extrabold text-slate-900">
-                        {systemSettings?.namaPerusahaan || 'Gudang 70'}
-                      </h2>
-                      <p className="text-[11px] text-slate-600">
-                        Daftar Peserta SIM ({printMode.toUpperCase()}) · Kertas {pageIdx + 1} dari{' '}
-                        {printPages.length} ({pageRows.length} peserta)
-                      </p>
-                    </div>
-                    <div className="text-[11px] text-right text-slate-500">
-                      {formatTanggalPendek(getTodayISO())}
-                    </div>
-                  </div>
+              {printVendorGroups.map((group, groupIdx) => (
+                <React.Fragment key={group.key}>
+                  {group.pages.map((pageRows, pageIdx) => {
+                    const isVeryLast =
+                      groupIdx === printVendorGroups.length - 1 && pageIdx === group.pages.length - 1;
+                    return (
+                      <div
+                        key={`${group.key}-${pageIdx}`}
+                        className="space-y-3"
+                        style={!isVeryLast ? { pageBreakAfter: 'always' } : undefined}
+                      >
+                        <div className="border-b border-slate-300 pb-2 flex justify-between items-start">
+                          <div>
+                            <h2 className="text-base font-extrabold text-slate-900">
+                              {systemSettings?.namaPerusahaan || 'Gudang 70'}
+                            </h2>
+                            <p className="text-[11px] text-slate-600">
+                              Daftar Peserta SIM ({printMode.toUpperCase()})
+                              {exportScope === 'PER_VENDOR' ? ` · Vendor: ${group.title}` : ''} · Kertas{' '}
+                              {pageIdx + 1} dari {group.pages.length} ({pageRows.length} peserta)
+                            </p>
+                          </div>
+                          <div className="text-[11px] text-right text-slate-500">
+                            {formatTanggalPendek(getTodayISO())}
+                          </div>
+                        </div>
 
-                  <table className="w-full text-[11px] border-collapse border border-slate-300">
-                    <thead>
-                      <tr className="bg-slate-100">
-                        <th className="border border-slate-300 p-1.5 text-left">No</th>
-                        <th className="border border-slate-300 p-1.5 text-left">No. List</th>
-                        <th className="border border-slate-300 p-1.5 text-left">Nama Peserta</th>
-                        <th className="border border-slate-300 p-1.5 text-left">Tgl Lahir</th>
-                        <th className="border border-slate-300 p-1.5 text-left">Golongan SIM</th>
-                        <th className="border border-slate-300 p-1.5 text-left">Tipe</th>
-                        <th className="border border-slate-300 p-1.5 text-left">Vendor / Operator</th>
-                        <th className="border border-slate-300 p-1.5 text-left">Status SIM</th>
-                        {printMode !== 'kedalam' && (
-                          <th className="border border-slate-300 p-1.5 text-right">Tarif</th>
-                        )}
-                        {printMode === 'internal' && (
-                          <th className="border border-slate-300 p-1.5 text-right">Biaya Proses</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pageRows.map((p, idx) => {
-                        const v = vendors.find((ven) => ven.id === p.vendorId);
-                        const org = peroranganList.find((o) => o.id === p.peroranganId);
-                        const st =
-                          SIM_STATUS_OPTIONS.find((s) => s.value === p.statusSim)?.shortLabel || p.statusSim;
-                        const globalNo = pageIdx * PAGE_SIZE + idx + 1;
-                        return (
-                          <tr key={p.id}>
-                            <td className="border border-slate-300 p-1.5">{globalNo}</td>
-                            <td className="border border-slate-300 p-1.5">{p.noList || p.noReg}</td>
-                            <td className="border border-slate-300 p-1.5 font-semibold">{p.nama}</td>
-                            <td className="border border-slate-300 p-1.5">
-                              {p.tanggalLahir ? formatTanggalPendek(p.tanggalLahir) : '-'}
-                            </td>
-                            <td className="border border-slate-300 p-1.5 font-semibold">{p.jenisSim}</td>
-                            <td className="border border-slate-300 p-1.5">{p.tipeProses}</td>
-                            <td className="border border-slate-300 p-1.5">
-                              {v?.kode || p.vendorId}
-                              {org ? ` / ${org.nama}` : ''}
-                            </td>
-                            <td className="border border-slate-300 p-1.5">{st}</td>
-                            {printMode !== 'kedalam' && (
-                              <td className="border border-slate-300 p-1.5 text-right tabular-nums">
-                                {formatRupiah(p.tarif)}
-                              </td>
+                        <table className="w-full text-[11px] border-collapse border border-slate-300">
+                          <thead>
+                            {printMode === 'kedalam' ? (
+                              <tr className="bg-slate-100">
+                                <th className="border border-slate-300 p-2 text-left w-28">No. List</th>
+                                <th className="border border-slate-300 p-2 text-left">Nama</th>
+                                <th className="border border-slate-300 p-2 text-left w-36">Golongan SIM</th>
+                              </tr>
+                            ) : (
+                              <tr className="bg-slate-100">
+                                <th className="border border-slate-300 p-1.5 text-left">No</th>
+                                <th className="border border-slate-300 p-1.5 text-left">No. List</th>
+                                <th className="border border-slate-300 p-1.5 text-left">Nama Peserta</th>
+                                <th className="border border-slate-300 p-1.5 text-left">Tgl Lahir</th>
+                                <th className="border border-slate-300 p-1.5 text-left">Golongan SIM</th>
+                                <th className="border border-slate-300 p-1.5 text-left">Tipe</th>
+                                <th className="border border-slate-300 p-1.5 text-left">Vendor / Subvendor</th>
+                                <th className="border border-slate-300 p-1.5 text-left">Status SIM</th>
+                                <th className="border border-slate-300 p-1.5 text-right">Tarif</th>
+                                {printMode === 'internal' && (
+                                  <th className="border border-slate-300 p-1.5 text-right">Biaya Proses</th>
+                                )}
+                              </tr>
                             )}
-                            {printMode === 'internal' && (
-                              <td className="border border-slate-300 p-1.5 text-right tabular-nums">
-                                {formatRupiah(sumCostComponents(p.costs))}
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                          </thead>
+                          <tbody>
+                            {pageRows.map((p, idx) => {
+                              const v = vendors.find((ven) => ven.id === p.vendorId);
+                              const org = peroranganList.find((o) => o.id === p.peroranganId);
+                              const st =
+                                SIM_STATUS_OPTIONS.find((s) => s.value === p.statusSim)?.shortLabel || p.statusSim;
+                              const globalNo = pageIdx * PAGE_SIZE + idx + 1;
+                              if (printMode === 'kedalam') {
+                                return (
+                                  <tr key={p.id}>
+                                    <td className="border border-slate-300 p-2 font-semibold">
+                                      {p.noList || p.noReg}
+                                    </td>
+                                    <td className="border border-slate-300 p-2 font-semibold">{p.nama}</td>
+                                    <td className="border border-slate-300 p-2 font-bold">{p.jenisSim}</td>
+                                  </tr>
+                                );
+                              }
+                              return (
+                                <tr key={p.id}>
+                                  <td className="border border-slate-300 p-1.5">{globalNo}</td>
+                                  <td className="border border-slate-300 p-1.5">{p.noList || p.noReg}</td>
+                                  <td className="border border-slate-300 p-1.5 font-semibold">{p.nama}</td>
+                                  <td className="border border-slate-300 p-1.5">
+                                    {p.tanggalLahir ? formatTanggalPendek(p.tanggalLahir) : '-'}
+                                  </td>
+                                  <td className="border border-slate-300 p-1.5 font-semibold">{p.jenisSim}</td>
+                                  <td className="border border-slate-300 p-1.5">{p.tipeProses}</td>
+                                  <td className="border border-slate-300 p-1.5">
+                                    {v?.kode || p.vendorId}
+                                    {org ? ` / ${org.nama}` : ''}
+                                  </td>
+                                  <td className="border border-slate-300 p-1.5">{st}</td>
+                                  <td className="border border-slate-300 p-1.5 text-right tabular-nums">
+                                    {formatRupiah(p.tarif)}
+                                  </td>
+                                  {printMode === 'internal' && (
+                                    <td className="border border-slate-300 p-1.5 text-right tabular-nums">
+                                      {formatRupiah(sumCostComponents(p.costs))}
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })}
+                </React.Fragment>
               ))}
             </div>
           </div>

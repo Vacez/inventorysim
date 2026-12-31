@@ -523,6 +523,7 @@ export function ManajemenUserView({ users, vendors, onAddUser, onUpdateUser, onR
                 <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white">
                   <option value={ROLES.SUPER_ADMIN}>Super Admin</option>
                   <option value={ROLES.ADMIN_INPUT}>Admin (Input User)</option>
+                  <option value={ROLES.OPERATOR}>Operator</option>
                   <option value={ROLES.VENDOR}>Vendor</option>
                   <option value={ROLES.PEGAWAI}>Pegawai (Khusus Absen)</option>
                 </select>

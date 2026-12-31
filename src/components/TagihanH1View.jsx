@@ -71,7 +71,10 @@ export default function TagihanH1View({
     setExpandedInvoices((prev) => ({ ...prev, [invId]: !prev[invId] }));
   };
 
-  const canModify = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
+  const canModify =
+    currentUser.role === ROLES.SUPER_ADMIN ||
+    currentUser.role === ROLES.ADMIN_INPUT ||
+    currentUser.role === ROLES.OPERATOR;
   const canDelete = currentUser.role === ROLES.SUPER_ADMIN || currentUser.role === ROLES.ADMIN_INPUT;
 
   const [invForm, setInvForm] = useState({
@@ -90,7 +93,7 @@ export default function TagihanH1View({
 
   const getOperatorName = (orgId) => {
     if (!orgId) return 'Umum Vendor';
-    return peroranganList.find((o) => o.id === orgId)?.nama || 'Operator';
+    return peroranganList.find((o) => o.id === orgId)?.nama || 'Subvendor';
   };
 
   const enrichedInvoices = useMemo(() => {
@@ -101,7 +104,7 @@ export default function TagihanH1View({
         const operator = inv.peroranganId ? peroranganList.find((o) => o.id === inv.peroranganId) : null;
         const meta = getDueBadgeMeta(inv.dueDate, inv.status);
 
-        // Compute unpaid operators & pembuat SIM under this invoice's vendor (or operator if scoped)
+        // Compute unpaid operators & pembuat SIM under this invoice's vendor (or subvendor if scoped)
         const scopedParticipants = participants.filter(
           (p) =>
             p.vendorId === inv.vendorId &&
@@ -173,7 +176,7 @@ export default function TagihanH1View({
           };
         });
 
-      // Handle direct participants without operator
+      // Handle direct participants without subvendor
       const directParticipants = participants
         .filter((p) => p.vendorId === v.id && !p.peroranganId)
         .map((p) => ({ ...p, payInfo: getPesertaPaymentInfo(p) }))
@@ -185,7 +188,7 @@ export default function TagihanH1View({
       const directRow =
         directParticipants.length > 0 || directPayments.length > 0
           ? {
-              op: { id: '', vendorId: v.id, nama: 'Umum Vendor (Tanpa Operator)', telepon: '' },
+              op: { id: '', vendorId: v.id, nama: 'Umum Vendor (Tanpa Subvendor)', telepon: '' },
               totalPeserta: directParticipants.length,
               totalTagihan: directTagihan,
               totalSetoran: directSetoran,
@@ -232,7 +235,7 @@ export default function TagihanH1View({
     return (
       `Halo ${sapaan},\n\n` +
       `Pengingat tagihan SIM Kolektif (${inv.kodeTagihan}) untuk vendor *${inv.vendorKode} — ${inv.vendorNama}*` +
-      (inv.operatorNama ? ` (Operator: *${inv.operatorNama}*)` : '') +
+      (inv.operatorNama ? ` (Subvendor: *${inv.operatorNama}*)` : '') +
       `:\n` +
       `• Keterangan: ${inv.judul}\n` +
       `• Nominal: *${formatRupiah(inv.nominalTagihan)}*\n` +
@@ -349,7 +352,7 @@ export default function TagihanH1View({
                     </div>
                     {inv.operatorNama && (
                       <div className="text-xs font-semibold text-brand-700 mt-0.5">
-                        Operator: {inv.operatorNama}
+                        Subvendor: {inv.operatorNama}
                       </div>
                     )}
                     <div className="text-xs text-slate-600 mt-0.5">{inv.judul}</div>
@@ -370,7 +373,7 @@ export default function TagihanH1View({
 
                   {inv.catatan && <p className="text-xs text-slate-500">{inv.catatan}</p>}
 
-                  {/* Collapsible Operator & Pembuat SIM Unpaid Detail on Invoice Card */}
+                  {/* Collapsible Subvendor & Pembuat SIM Unpaid Detail on Invoice Card */}
                   {inv.status !== 'lunas' && hasUnpaidDetail && (
                     <div className="pt-1">
                       <button
@@ -381,7 +384,7 @@ export default function TagihanH1View({
                         <span className="flex items-center gap-1.5">
                           <Users className="w-3.5 h-3.5" />
                           <span>
-                            Rincian Belum Bayar ({inv.unpaidOperators.length} Operator ·{' '}
+                            Rincian Belum Bayar ({inv.unpaidOperators.length} Subvendor ·{' '}
                             {inv.unpaidParticipants.length} Pembuat SIM)
                           </span>
                         </span>
@@ -397,7 +400,7 @@ export default function TagihanH1View({
                           {inv.unpaidOperators.length > 0 && (
                             <div className="space-y-1.5">
                               <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                                Operator Belum Lunas
+                                Subvendor Belum Lunas
                               </div>
                               {inv.unpaidOperators.map((opRow) => (
                                 <div
@@ -422,7 +425,7 @@ export default function TagihanH1View({
                                           peroranganId: opRow.op.id,
                                           nominal: opRow.kurangBayar > 0 ? opRow.kurangBayar : '',
                                           jenis: 'Cicilan',
-                                          keterangan: `Pembayaran operator ${opRow.op.nama} (${inv.kodeTagihan})`,
+                                          keterangan: `Pembayaran subvendor ${opRow.op.nama} (${inv.kodeTagihan})`,
                                         })
                                       }
                                       className="px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold shrink-0"
@@ -554,20 +557,20 @@ export default function TagihanH1View({
         )}
       </div>
 
-      {/* Posisi Piutang Per Vendor, Operator & Pembuat SIM */}
+      {/* Posisi Piutang Per Vendor, Subvendor & Pembuat SIM */}
       <section className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5">
         <h3 className="text-sm font-bold text-slate-900 mb-1">
-          Rekap Posisi Piutang Per Vendor, Operator &amp; Pembuat SIM
+          Rekap Posisi Piutang Per Vendor, Subvendor &amp; Pembuat SIM
         </h3>
         <p className="text-xs text-slate-500 mb-4">
-          Klik vendor untuk melihat operator, lalu klik operator untuk melihat siapa saja pembuat SIM yang belum bayar. Pembayaran bisa dicatat langsung di level vendor, operator, maupun per pembuat SIM.
+          Klik vendor untuk melihat subvendor, lalu klik subvendor untuk melihat siapa saja pembuat SIM yang belum bayar. Pembayaran bisa dicatat langsung di level vendor, subvendor, maupun per pembuat SIM.
         </p>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                <th className="py-3 px-4">Vendor / Operator / Pembuat SIM</th>
+                <th className="py-3 px-4">Vendor / Subvendor / Pembuat SIM</th>
                 <th className="py-3 px-4 text-right">Peserta</th>
                 <th className="py-3 px-4 text-right">Total Tagihan</th>
                 <th className="py-3 px-4 text-right">Sudah Setor</th>
@@ -602,7 +605,7 @@ export default function TagihanH1View({
                               PIC: {vendor.pic} · {vendor.telepon}
                               {hasOperators && (
                                 <span className="ml-1.5 text-brand-700 font-semibold">
-                                  · {operators.length} operator ({isExpanded ? 'tutup' : 'klik lihat'})
+                                  · {operators.length} subvendor ({isExpanded ? 'tutup' : 'klik lihat'})
                                 </span>
                               )}
                             </div>
@@ -683,7 +686,7 @@ export default function TagihanH1View({
                                   <div>
                                     <div>
                                       <span className="font-semibold text-slate-900">
-                                        {opRow.op.id ? `Operator: ${opRow.op.nama}` : opRow.op.nama}
+                                        {opRow.op.id ? `Subvendor: ${opRow.op.nama}` : opRow.op.nama}
                                       </span>
                                       {opRow.op.telepon && opRow.op.telepon !== '-' && (
                                         <span className="text-slate-400 ml-1.5">({opRow.op.telepon})</span>
@@ -742,7 +745,7 @@ export default function TagihanH1View({
                                         nominal: opRow.kurangBayar > 0 ? opRow.kurangBayar : '',
                                         jenis: 'Cicilan',
                                         keterangan: opRow.op.id
-                                          ? `Setoran operator ${opRow.op.nama} (${vendor.kode})`
+                                          ? `Setoran subvendor ${opRow.op.nama} (${vendor.kode})`
                                           : `Setoran langsung vendor ${vendor.kode}`,
                                       })
                                     }
@@ -832,7 +835,7 @@ export default function TagihanH1View({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-md shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Buat Jadwal Tagihan Vendor &amp; Operator</h3>
+              <h3 className="text-sm font-bold text-slate-900">Buat Jadwal Tagihan Vendor &amp; Subvendor</h3>
               <button
                 type="button"
                 onClick={() => setAddModalOpen(false)}
@@ -860,7 +863,7 @@ export default function TagihanH1View({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Operator (Opsional)</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Subvendor (Opsional)</label>
                   <select
                     value={invForm.peroranganId}
                     onChange={(e) => setInvForm({ ...invForm, peroranganId: e.target.value })}
