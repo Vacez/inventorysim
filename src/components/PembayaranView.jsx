@@ -16,6 +16,7 @@ import {
   Printer,
   ChevronRight,
   ChevronDown,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { PAYMENT_METHODS, PAYMENT_TYPES, ROLES } from '../data/mockData';
 import {
@@ -25,7 +26,9 @@ import {
   formatTanggal,
   formatTanggalPendek,
   getDueBadgeMeta,
+  getTodayISO,
 } from '../utils/formatters';
+import { exportWorkbookXlsx } from '../utils/exportExcel';
 import TagihanH1View from './TagihanH1View';
 
 export default function PembayaranView({
@@ -68,6 +71,12 @@ export default function PembayaranView({
   const [expandedPiutangOperators, setExpandedPiutangOperators] = useState({});
   const [tagihanRincian, setTagihanRincian] = useState(true);
   const [tagihanPrintOpen, setTagihanPrintOpen] = useState(false);
+  const [tagihanVendorFilter, setTagihanVendorFilter] = useState('ALL'); // 'ALL' | <vendorId>
+  const [tagihanLayoutMode, setTagihanLayoutMode] = useState('PER_VENDOR'); // 'PER_VENDOR' | 'GABUNGAN'
+
+  useEffect(() => {
+    setTagihanVendorFilter(globalVendorId !== 'ALL' ? globalVendorId : 'ALL');
+  }, [globalVendorId]);
 
   useEffect(() => {
     if (!tagihanPrintOpen) return undefined;
@@ -268,6 +277,137 @@ export default function PembayaranView({
         ...computeVendorSummary(v.id, participants, payments),
       }));
   }, [vendors, peroranganList, globalVendorId, participants, payments]);
+
+  const filteredTagihanRows = useMemo(() => {
+    if (tagihanVendorFilter === 'ALL') return allVendorSummaryRows;
+    return allVendorSummaryRows.filter((r) => r.vendor.id === tagihanVendorFilter);
+  }, [allVendorSummaryRows, tagihanVendorFilter]);
+
+  const tagihanGrandTotals = useMemo(() => {
+    const pesertaList = filteredTagihanRows.flatMap((r) =>
+      (r.participants || []).map((p) => ({ ...p, vendorObj: r.vendor }))
+    );
+    return {
+      totalPeserta: pesertaList.length,
+      totalTagihan: filteredTagihanRows.reduce((s, r) => s + r.totalTagihan, 0),
+      totalSetoran: filteredTagihanRows.reduce((s, r) => s + r.totalSetoran, 0),
+      kurangBayar: filteredTagihanRows.reduce((s, r) => s + r.kurangBayar, 0),
+      lebihBayar: filteredTagihanRows.reduce((s, r) => s + r.lebihBayar, 0),
+      pesertaList,
+    };
+  }, [filteredTagihanRows]);
+
+  const handleExportTagihanExcel = () => {
+    const cTitle = (v) => ({ v, s: 1 });
+    const cSub = (v) => ({ v, s: 2 });
+    const cHead = (v) => ({ v, s: 3 });
+    const cTxt = (v) => ({ v, s: 4 });
+    const cRp = (v) => ({ v: Number(v) || 0, s: 5, t: 'n' });
+    const cTotL = (v) => ({ v, s: 7 });
+    const cTotRp = (v) => ({ v: Number(v) || 0, s: 8, t: 'n' });
+
+    const buildRows = (title, sub, list, totals) => [
+      [cTitle(title)],
+      [cSub(sub)],
+      [],
+      [
+        cHead('No'),
+        cHead('No. List'),
+        cHead('Tgl Input'),
+        cHead('Vendor'),
+        cHead('Subvendor'),
+        cHead('Nama Lengkap'),
+        cHead('Gol. SIM'),
+        cHead('Tagihan (Rp)'),
+        cHead('Sudah Bayar (Rp)'),
+        cHead('Sisa (Rp)'),
+        cHead('Status Bayar'),
+      ],
+      ...list.map((p, idx) => {
+        const v = p.vendorObj || vendors.find((ven) => ven.id === p.vendorId);
+        const info = getPesertaPayInfo(p);
+        return [
+          cTxt(idx + 1),
+          cTxt(p.noList || p.noReg),
+          cTxt(p.tanggalDaftar || '-'),
+          cTxt(v ? `${v.kode} — ${v.nama}` : p.vendorId),
+          cTxt(getOperatorLabel(p.peroranganId)),
+          cTxt(p.nama),
+          cTxt(p.jenisSim),
+          cRp(info.tarif),
+          cRp(info.paid),
+          cRp(info.sisa),
+          cTxt(info.status),
+        ];
+      }),
+      [
+        cTotL('TOTAL'),
+        cTotL(''),
+        cTotL(''),
+        cTotL(''),
+        cTotL(''),
+        cTotL(`${list.length} Peserta`),
+        cTotL(''),
+        cTotRp(totals.totalTagihan),
+        cTotRp(totals.totalSetoran),
+        cTotRp(totals.kurangBayar),
+        cTotL(totals.lebihBayar > 0 ? `Titipan ${formatRupiah(totals.lebihBayar)}` : ''),
+      ],
+    ];
+
+    const colWidths = [6, 12, 13, 22, 20, 24, 12, 16, 16, 16, 14];
+    const todayStr = getTodayISO();
+
+    if (tagihanVendorFilter !== 'ALL' && filteredTagihanRows.length === 1) {
+      const row = filteredTagihanRows[0];
+      const name = `${row.vendor.kode} - ${row.vendor.nama}`;
+      exportWorkbookXlsx(`tagihan-vendor-${row.vendor.kode.toLowerCase()}-${todayStr}.xlsx`, [
+        {
+          name: name.replace(/[\\/?*[\]:]/g, '').slice(0, 31) || row.vendor.kode,
+          rows: buildRows(
+            `TAGIHAN VENDOR — ${name}`,
+            `PIC: ${row.vendor.pic || '-'} | Total Peserta: ${row.totalPeserta} | Tanggal Ekspor: ${formatTanggalPendek(todayStr)}`,
+            row.participants || [],
+            row
+          ),
+          colWidths,
+        },
+      ]);
+      return;
+    }
+
+    if (tagihanLayoutMode === 'PER_VENDOR') {
+      const sheets = filteredTagihanRows.map((row) => {
+        const raw = `${row.vendor.kode} - ${row.vendor.nama}`;
+        return {
+          name: raw.replace(/[\\/?*[\]:]/g, '').slice(0, 31) || row.vendor.kode,
+          rows: buildRows(
+            `TAGIHAN VENDOR — ${raw}`,
+            `PIC: ${row.vendor.pic || '-'} | Total Peserta: ${row.totalPeserta} | Tanggal Ekspor: ${formatTanggalPendek(todayStr)}`,
+            row.participants || [],
+            row
+          ),
+          colWidths,
+        };
+      });
+      if (sheets.length === 0) return;
+      exportWorkbookXlsx(`tagihan-per-vendor-${todayStr}.xlsx`, sheets);
+      return;
+    }
+
+    exportWorkbookXlsx(`tagihan-keseluruhan-${todayStr}.xlsx`, [
+      {
+        name: 'Tagihan Keseluruhan',
+        rows: buildRows(
+          'TAGIHAN KESELURUHAN (SEMUA VENDOR)',
+          `Total Vendor: ${filteredTagihanRows.length} | Total Peserta: ${tagihanGrandTotals.totalPeserta} | Tanggal Ekspor: ${formatTanggalPendek(todayStr)}`,
+          tagihanGrandTotals.pesertaList,
+          tagihanGrandTotals
+        ),
+        colWidths,
+      },
+    ]);
+  };
 
   const piutangTotals = useMemo(() => {
     return {
@@ -471,7 +611,7 @@ export default function PembayaranView({
             className="min-h-[40px] px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Tambah Cicilan / Setoran</span>
+            <span>Tambah Cicilan / Setoran</span>
           </button>
         )}
       </div>
@@ -838,6 +978,23 @@ export default function PembayaranView({
                 <option value="Lunas">Lunas</option>
                 <option value="Titipan">Titipan / Lebih Bayar</option>
               </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportTagihanExcel}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Excel Tagihan
+              </button>
+              <button
+                type="button"
+                onClick={() => setTagihanPrintOpen(true)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" /> Cetak Tagihan (PDF)
+              </button>
             </div>
           </div>
 
@@ -1391,26 +1548,57 @@ export default function PembayaranView({
                   Rekap rincian peserta dan posisi tagihan masing-masing vendor serta subvendor.
                 </p>
               </div>
-              <div className="flex items-center gap-2 no-print">
+              <div className="flex flex-wrap items-center gap-2 no-print">
+                <select
+                  aria-label="Filter Vendor Tagihan"
+                  value={tagihanVendorFilter}
+                  onChange={(e) => setTagihanVendorFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800"
+                >
+                  <option value="ALL">Semua Vendor (Keseluruhan)</option>
+                  {allVendorSummaryRows.map((r) => (
+                    <option key={r.vendor.id} value={r.vendor.id}>
+                      {r.vendor.kode} — {r.vendor.nama}
+                    </option>
+                  ))}
+                </select>
+                {tagihanVendorFilter === 'ALL' && (
+                  <select
+                    aria-label="Mode Layout Tagihan"
+                    value={tagihanLayoutMode}
+                    onChange={(e) => setTagihanLayoutMode(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                  >
+                    <option value="PER_VENDOR">Per Vendor (Beda Tabel/Sheet)</option>
+                    <option value="GABUNGAN">Gabungan (1 Tabel/Sheet)</option>
+                  </select>
+                )}
                 <button
                   type="button"
                   onClick={() => setTagihanRincian((v) => !v)}
                   className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
                 >
-                  {tagihanRincian ? 'Mode Ringkasan Saja' : 'Tampilkan Rincian Peserta'}
+                  {tagihanRincian ? 'Ringkasan Saja' : 'Tampilkan Peserta'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportTagihanExcel}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Excel (.xlsx)
                 </button>
                 <button
                   type="button"
                   onClick={() => setTagihanPrintOpen(true)}
                   className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5"
                 >
-                  <Printer className="w-3.5 h-3.5" /> Cetak Tagihan
+                  <Printer className="w-3.5 h-3.5" /> Cetak PDF
                 </button>
               </div>
             </div>
 
             <div className="space-y-4">
-              {allVendorSummaryRows.map((row) => (
+              {filteredTagihanRows.map((row) => (
                 <div key={row.vendor.id} className="rounded-xl border border-slate-200 overflow-hidden">
                   <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-extrabold text-slate-900">
@@ -1490,53 +1678,76 @@ export default function PembayaranView({
         </div>
       )}
 
-      {/* Printable Tagihan Modal (Beda Vendor Beda Tabel — menggunakan portal print agar tidak kosong) */}
+      {/* Printable Tagihan Modal (Filter Per Vendor / Keseluruhan + Mode Per Vendor / Gabungan + PDF & Excel) */}
       {tagihanPrintOpen &&
         createPortal(
           <div
             id="report-preview-portal"
             className="fixed inset-0 z-50 bg-[#eef2f6] overflow-y-auto py-6 px-3 sm:px-6 print-modal-backdrop"
           >
-            <div className="max-w-4xl mx-auto flex items-center justify-center gap-3 mb-5 no-print">
+            <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-center gap-2.5 mb-5 no-print">
+              <select
+                aria-label="Pilih Vendor Cetak Tagihan"
+                value={tagihanVendorFilter}
+                onChange={(e) => setTagihanVendorFilter(e.target.value)}
+                className="px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-bold text-slate-800 shadow-sm"
+              >
+                <option value="ALL">Semua Vendor (Keseluruhan)</option>
+                {allVendorSummaryRows.map((r) => (
+                  <option key={r.vendor.id} value={r.vendor.id}>
+                    {r.vendor.kode} — {r.vendor.nama}
+                  </option>
+                ))}
+              </select>
+
+              {tagihanVendorFilter === 'ALL' && (
+                <select
+                  aria-label="Pilih Layout Cetak Tagihan"
+                  value={tagihanLayoutMode}
+                  onChange={(e) => setTagihanLayoutMode(e.target.value)}
+                  className="px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm font-bold text-slate-700 shadow-sm"
+                >
+                  <option value="PER_VENDOR">Per Vendor (Beda Halaman/Tabel)</option>
+                  <option value="GABUNGAN">Gabungan (1 Halaman/Tabel)</option>
+                </select>
+              )}
+
+              <button
+                type="button"
+                onClick={handleExportTagihanExcel}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold shadow-sm flex items-center gap-1.5"
+              >
+                <FileSpreadsheet className="w-4 h-4" /> Ekspor Excel
+              </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-sm"
+                className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold shadow-sm flex items-center gap-1.5"
               >
-                Cetak / Simpan PDF
+                <Printer className="w-4 h-4" /> Cetak / Simpan PDF
               </button>
               <button
                 type="button"
                 onClick={() => setTagihanPrintOpen(false)}
-                className="px-6 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-sm font-bold shadow-sm"
+                className="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-sm font-bold shadow-sm"
               >
                 Kembali
               </button>
             </div>
 
             <div id="printable-report-sheet" className="max-w-4xl mx-auto space-y-6">
-              {allVendorSummaryRows.map((row, vIdx) => (
-                <div
-                  key={row.vendor.id}
-                  className="bg-white border border-slate-200/80 shadow-lg px-6 py-7 sm:px-10 sm:py-9 print-sheet-page space-y-4"
-                  style={
-                    vIdx < allVendorSummaryRows.length - 1
-                      ? { pageBreakAfter: 'always' }
-                      : undefined
-                  }
-                >
+              {tagihanVendorFilter === 'ALL' && tagihanLayoutMode === 'GABUNGAN' ? (
+                <div className="bg-white border border-slate-200/80 shadow-lg px-6 py-7 sm:px-10 sm:py-9 print-sheet-page space-y-4">
                   <header className="text-center space-y-1">
                     <div className="text-2xl sm:text-3xl font-extrabold tracking-wide text-brand-700">
                       GUDANG70
                     </div>
                     <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-wide text-slate-900">
-                      RINCIAN TAGIHAN VENDOR
+                      RINCIAN TAGIHAN KESELURUHAN
                     </h2>
-                    <div className="text-xs font-bold text-slate-700">
-                      {row.vendor.kode} — {row.vendor.nama}
-                    </div>
                     <div className="text-xs text-slate-500">
-                      PIC: {row.vendor.pic || '-'} · {row.vendor.telepon || '-'} · {row.totalPeserta} Peserta
+                      {filteredTagihanRows.length} Vendor · {tagihanGrandTotals.totalPeserta} Peserta · Dicetak{' '}
+                      {formatTanggalPendek(getTodayISO())}
                     </div>
                   </header>
 
@@ -1546,117 +1757,91 @@ export default function PembayaranView({
                     <div>
                       <div className="text-slate-500">Total Tagihan</div>
                       <div className="text-base font-extrabold text-slate-900 tabular-nums">
-                        {formatRupiah(row.totalTagihan)}
+                        {formatRupiah(tagihanGrandTotals.totalTagihan)}
                       </div>
                     </div>
                     <div>
                       <div className="text-slate-500">Sudah Dibayar</div>
                       <div className="text-base font-extrabold text-emerald-700 tabular-nums">
-                        {formatRupiah(row.totalSetoran)}
+                        {formatRupiah(tagihanGrandTotals.totalSetoran)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-500">
-                        {row.lebihBayar > 0 ? 'Saldo Titipan' : 'Sisa Tagihan'}
-                      </div>
-                      <div
-                        className={`text-base font-extrabold tabular-nums ${
-                          row.kurangBayar > 0
-                            ? 'text-red-600'
-                            : row.lebihBayar > 0
-                            ? 'text-sky-700'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {row.kurangBayar > 0
-                          ? formatRupiah(row.kurangBayar)
-                          : row.lebihBayar > 0
-                          ? formatRupiah(row.lebihBayar)
-                          : 'Rp 0 (Lunas)'}
+                      <div className="text-slate-500">Sisa Piutang</div>
+                      <div className="text-base font-extrabold text-red-600 tabular-nums">
+                        {formatRupiah(tagihanGrandTotals.kurangBayar)}
                       </div>
                     </div>
-                    <div>
-                      <div className="text-slate-500">Halaman</div>
-                      <div className="text-base font-extrabold text-slate-900 tabular-nums">
-                        {vIdx + 1} / {allVendorSummaryRows.length}
+                    {tagihanGrandTotals.lebihBayar > 0 && (
+                      <div>
+                        <div className="text-slate-500">Saldo Titipan</div>
+                        <div className="text-base font-extrabold text-sky-700 tabular-nums">
+                          {formatRupiah(tagihanGrandTotals.lebihBayar)}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
-
-                  {row.operators.length > 0 && (
-                    <div className="flex flex-wrap gap-2 text-[11px]">
-                      {row.operators.map((opRow) => (
-                        <span
-                          key={opRow.op.id}
-                          className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 tabular-nums"
-                        >
-                          <strong>{opRow.op.nama}:</strong> Tagihan {formatRupiah(opRow.totalTagihan)} ·{' '}
-                          {opRow.kurangBayar > 0
-                            ? `Sisa ${formatRupiah(opRow.kurangBayar)}`
-                            : opRow.lebihBayar > 0
-                            ? `Titipan ${formatRupiah(opRow.lebihBayar)}`
-                            : 'Lunas'}
-                        </span>
-                      ))}
-                    </div>
-                  )}
 
                   <div className="border border-slate-200 overflow-x-auto">
                     <table className="w-full text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-700">
                           <th className="py-2 px-2.5 border-r border-slate-200 text-left">No</th>
-                          <th className="py-2 px-2.5 border-r border-slate-200 text-left text-brand-700">
-                            No. List
-                          </th>
-                          <th className="py-2 px-2.5 border-r border-slate-200 text-left">Tgl Input</th>
-                          <th className="py-2 px-2.5 border-r border-slate-200 text-left">Nama Lengkap</th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 text-left text-brand-700">No. List</th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 text-left">Vendor</th>
                           <th className="py-2 px-2.5 border-r border-slate-200 text-left">Subvendor</th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 text-left">Nama Lengkap</th>
                           <th className="py-2 px-2.5 border-r border-slate-200 text-left">Gol. SIM</th>
-                          <th className="py-2 px-2.5 text-right">Nominal Tagihan</th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 text-right">Tagihan</th>
+                          <th className="py-2 px-2.5 text-right">Sisa</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {(row.participants || []).length === 0 ? (
+                        {tagihanGrandTotals.pesertaList.length === 0 ? (
                           <tr>
-                            <td colSpan={7} className="py-8 text-center text-slate-400">
-                              Belum ada peserta pada vendor ini.
+                            <td colSpan={8} className="py-8 text-center text-slate-400">
+                              Belum ada data peserta.
                             </td>
                           </tr>
                         ) : (
-                          row.participants.map((p, idx) => (
-                            <tr key={p.id}>
-                              <td className="py-2 px-2.5 border-r border-slate-100">{idx + 1}</td>
-                              <td className="py-2 px-2.5 border-r border-slate-100 font-bold text-brand-700">
-                                {p.noList || p.noReg}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-100">
-                                {formatTanggalPendek(p.tanggalDaftar)}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">
-                                {p.nama}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-100 text-slate-600">
-                                {getOperatorLabel(p.peroranganId)}
-                              </td>
-                              <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">
-                                {p.jenisSim}
-                              </td>
-                              <td className="py-2 px-2.5 text-right font-bold tabular-nums">
-                                {formatRupiah(p.tarif)}
-                              </td>
-                            </tr>
-                          ))
+                          tagihanGrandTotals.pesertaList.map((p, idx) => {
+                            const info = getPesertaPayInfo(p);
+                            return (
+                              <tr key={p.id}>
+                                <td className="py-2 px-2.5 border-r border-slate-100">{idx + 1}</td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-bold text-brand-700">
+                                  {p.noList || p.noReg}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">
+                                  {p.vendorObj?.kode || p.vendorId}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 text-slate-600">
+                                  {getOperatorLabel(p.peroranganId)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">{p.nama}</td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">{p.jenisSim}</td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 text-right tabular-nums">
+                                  {formatRupiah(info.tarif)}
+                                </td>
+                                <td className={`py-2 px-2.5 text-right font-bold tabular-nums ${info.sisa > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                                  {info.sisa > 0 ? formatRupiah(info.sisa) : 'Lunas'}
+                                </td>
+                              </tr>
+                            );
+                          })
                         )}
                       </tbody>
-                      {(row.participants || []).length > 0 && (
+                      {tagihanGrandTotals.pesertaList.length > 0 && (
                         <tfoot>
                           <tr className="bg-slate-50 border-t border-slate-200 font-extrabold text-xs">
                             <td colSpan={6} className="py-2.5 px-2.5 border-r border-slate-200">
-                              TOTAL TAGIHAN VENDOR {row.vendor.kode}
+                              TOTAL KESELURUHAN ({tagihanGrandTotals.totalPeserta} Peserta)
                             </td>
-                            <td className="py-2.5 px-2.5 text-right tabular-nums">
-                              {formatRupiah(row.totalTagihan)}
+                            <td className="py-2.5 px-2.5 border-r border-slate-200 text-right tabular-nums">
+                              {formatRupiah(tagihanGrandTotals.totalTagihan)}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right text-red-600 tabular-nums">
+                              {formatRupiah(tagihanGrandTotals.kurangBayar)}
                             </td>
                           </tr>
                         </tfoot>
@@ -1665,10 +1850,165 @@ export default function PembayaranView({
                   </div>
 
                   <footer className="text-center text-xs text-slate-400 border-t border-slate-200 pt-3">
-                    Vendor {vIdx + 1} dari {allVendorSummaryRows.length} · Total {row.totalPeserta} peserta
+                    Halaman 1 dari 1 · Total {tagihanGrandTotals.totalPeserta} peserta ({filteredTagihanRows.length} vendor)
                   </footer>
                 </div>
-              ))}
+              ) : (
+                filteredTagihanRows.map((row, vIdx) => (
+                  <div
+                    key={row.vendor.id}
+                    className="bg-white border border-slate-200/80 shadow-lg px-6 py-7 sm:px-10 sm:py-9 print-sheet-page space-y-4"
+                    style={
+                      vIdx < filteredTagihanRows.length - 1
+                        ? { pageBreakAfter: 'always' }
+                        : undefined
+                    }
+                  >
+                    <header className="text-center space-y-1">
+                      <div className="text-2xl sm:text-3xl font-extrabold tracking-wide text-brand-700">
+                        GUDANG70
+                      </div>
+                      <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-wide text-slate-900">
+                        RINCIAN TAGIHAN VENDOR
+                      </h2>
+                      <div className="text-xs font-bold text-slate-700">
+                        {row.vendor.kode} — {row.vendor.nama}
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        PIC: {row.vendor.pic || '-'} · {row.vendor.telepon || '-'} · {row.totalPeserta} Peserta
+                      </div>
+                    </header>
+
+                    <div className="border-b-2 border-slate-900" />
+
+                    <div className="rounded-xl border border-slate-200 px-5 py-3 flex flex-wrap gap-x-8 gap-y-2 text-xs">
+                      <div>
+                        <div className="text-slate-500">Total Tagihan</div>
+                        <div className="text-base font-extrabold text-slate-900 tabular-nums">
+                          {formatRupiah(row.totalTagihan)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Sudah Dibayar</div>
+                        <div className="text-base font-extrabold text-emerald-700 tabular-nums">
+                          {formatRupiah(row.totalSetoran)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">
+                          {row.lebihBayar > 0 ? 'Saldo Titipan' : 'Sisa Tagihan'}
+                        </div>
+                        <div
+                          className={`text-base font-extrabold tabular-nums ${
+                            row.kurangBayar > 0
+                              ? 'text-red-600'
+                              : row.lebihBayar > 0
+                              ? 'text-sky-700'
+                              : 'text-emerald-700'
+                          }`}
+                        >
+                          {row.kurangBayar > 0
+                            ? formatRupiah(row.kurangBayar)
+                            : row.lebihBayar > 0
+                            ? formatRupiah(row.lebihBayar)
+                            : 'Rp 0 (Lunas)'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-500">Halaman</div>
+                        <div className="text-base font-extrabold text-slate-900 tabular-nums">
+                          {vIdx + 1} / {filteredTagihanRows.length}
+                        </div>
+                      </div>
+                    </div>
+
+                    {row.operators.length > 0 && (
+                      <div className="flex flex-wrap gap-2 text-[11px]">
+                        {row.operators.map((opRow) => (
+                          <span
+                            key={opRow.op.id}
+                            className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 tabular-nums"
+                          >
+                            <strong>{opRow.op.nama}:</strong> Tagihan {formatRupiah(opRow.totalTagihan)} ·{' '}
+                            {opRow.kurangBayar > 0
+                              ? `Sisa ${formatRupiah(opRow.kurangBayar)}`
+                              : opRow.lebihBayar > 0
+                              ? `Titipan ${formatRupiah(opRow.lebihBayar)}`
+                              : 'Lunas'}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="border border-slate-200 overflow-x-auto">
+                      <table className="w-full text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-700">
+                            <th className="py-2 px-2.5 border-r border-slate-200 text-left">No</th>
+                            <th className="py-2 px-2.5 border-r border-slate-200 text-left text-brand-700">
+                              No. List
+                            </th>
+                            <th className="py-2 px-2.5 border-r border-slate-200 text-left">Tgl Input</th>
+                            <th className="py-2 px-2.5 border-r border-slate-200 text-left">Nama Lengkap</th>
+                            <th className="py-2 px-2.5 border-r border-slate-200 text-left">Subvendor</th>
+                            <th className="py-2 px-2.5 border-r border-slate-200 text-left">Gol. SIM</th>
+                            <th className="py-2 px-2.5 text-right">Nominal Tagihan</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(row.participants || []).length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="py-8 text-center text-slate-400">
+                                Belum ada peserta pada vendor ini.
+                              </td>
+                            </tr>
+                          ) : (
+                            row.participants.map((p, idx) => (
+                              <tr key={p.id}>
+                                <td className="py-2 px-2.5 border-r border-slate-100">{idx + 1}</td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-bold text-brand-700">
+                                  {p.noList || p.noReg}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100">
+                                  {formatTanggalPendek(p.tanggalDaftar)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">
+                                  {p.nama}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 text-slate-600">
+                                  {getOperatorLabel(p.peroranganId)}
+                                </td>
+                                <td className="py-2 px-2.5 border-r border-slate-100 font-semibold">
+                                  {p.jenisSim}
+                                </td>
+                                <td className="py-2 px-2.5 text-right font-bold tabular-nums">
+                                  {formatRupiah(p.tarif)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                        {(row.participants || []).length > 0 && (
+                          <tfoot>
+                            <tr className="bg-slate-50 border-t border-slate-200 font-extrabold text-xs">
+                              <td colSpan={6} className="py-2.5 px-2.5 border-r border-slate-200">
+                                TOTAL TAGIHAN VENDOR {row.vendor.kode}
+                              </td>
+                              <td className="py-2.5 px-2.5 text-right tabular-nums">
+                                {formatRupiah(row.totalTagihan)}
+                              </td>
+                            </tr>
+                          </tfoot>
+                        )}
+                      </table>
+                    </div>
+
+                    <footer className="text-center text-xs text-slate-400 border-t border-slate-200 pt-3">
+                      Vendor {vIdx + 1} dari {filteredTagihanRows.length} · Total {row.totalPeserta} peserta
+                    </footer>
+                  </div>
+                ))
+              )}
             </div>
           </div>,
           document.body
